@@ -1,0 +1,129 @@
+**Build order — Plan and Apply show the same numbers**
+
+Apply on top of the current code. One change. No UI redesign.
+
+### 1. Applied always shows what was applied
+
+In `src/components/apply/FoliarBudget.tsx`, `totalLine` returns null when the total is null, so a Skip row prints "--" even when something was applied. Always print Applied when there is an applied amount:
+
+```tsx
+const appliedLine = line?.appliedTotal != null && line.appliedTotal > 1e-9
+  ? totalLine(line.appliedTotal, props.nutrient, props.acres, "Applied", unit)
+  : null;
+```
+
+In the export path (`src/lib/field/season-plan.ts` or the export builder), stop truncating the per-acre figure. Use the full value rounded to 2 decimals:
+
+```ts
+const perAcre = acres > 0 ? applied / acres : 0;
+return `${perAcre.toFixed(2)} lb/ac`;
+```
+
+0.36 / 0.14 prints 2.57, not 2.5.
+
+### 2. Split header matches the vine-count split
+
+In the whole-field send log header (the component that prints "50%/50%"), compute the percentages from the same shares the split uses:
+
+```ts
+const shares = sharesOf(rows);
+const pct = shares.ok
+  ? shares.shares.map((row) => `${Math.round(row.share * 100)}%`).join("/")
+  : "";
+```
+
+Use `pct` in the header. A 57/43 vine split reads 57%/43%.
+
+### 3. Plan and Apply read the same Left
+
+Plan and Apply must call the same remaining function. In both, Left comes from the shared season ledger (`seasonTable` / `scopeSummary` in `season-plan.ts`), not a local recompute. After a send, both read `row.leftLb` from that one table, so PV N Left matches. A Skip flag comes from the same `row.plan` on both, so Apply does not show a rate where Plan says Skip.
+
+### 4. Over does not fire on a 0 or Skip row
+
+In `src/lib/field/season-plan.ts`, `formattedExceeds` and the pre-send Over check treat a 0 planned as over. Guard it:
+
+```ts
+export function formattedExceeds(appliedText: string, plannedText: string): boolean {
+  const applied = Number(appliedText.replace(/,/g, ""));
+  const planned = Number(plannedText.replace(/,/g, ""));
+  if (!Number.isFinite(applied) || !Number.isFinite(planned) || planned <= 0) return false;
+  return applied > planned;
+}
+```
+
+A Skip or 0 row never reads Over. A real overload (planned > 0 and applied above it) still warns.
+
+### 5. Block Send over on-hand; message a negative load
+
+In `src/components/apply/ApplyComposer.tsx`, extend the send block:
+
+```ts
+const overHand = lines.some((line) => line.loaded > line.stock.amount + 1e-6);
+const negative = lines.some((line) => line.loaded < 0);
+const sendBlocked = !!props.sneak || !!props.writeBlocked || noRecipient || !split.ok || capBlocksSend() || overHand || negative;
+```
+
+And the reason:
+
+```ts
+const sendReason = negative ? "Enter a positive amount." : overHand ? "Not enough on hand." : /* existing reason */;
+```
+
+Send stays disabled, and a -5 load shows the message.
+
+### 6. Reports round like Plan; spray count is right
+
+In the Reports builder, round the per-acre figure the same way Plan does:
+
+```ts
+const shown = `${(lb / acres).toFixed(2)} lb/ac`;
+```
+
+In the spray log summary, count the actual sends, not a fixed phrase:
+
+```ts
+const sprays = new Set(sends.map((s) => s.sprayId)).size;
+const count = sends.length;
+const label = `${sprays} spray${sprays === 1 ? "" : "s"} · ${count} send${count === 1 ? "" : "s"}`;
+```
+
+### 7. Stage popup matches Plan
+
+In the stage popup (`advance-sheets.tsx` or the stage card), read the Plan row's cue instead of a hard-coded "Needed - Spray now":
+
+```ts
+const cue = applyCue(row, stage);
+const text = cue.line === "Skip" ? "Skip" : cue.tag ? `${cue.tag.word}${cue.tag.trail ? ` ${cue.tag.trail}` : ""}` : cue.line;
+```
+
+Zn, B, and Mn that Plan calls Skip read Skip in the popup.
+
+### 8. `src/lib/field/plan-apply.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+import { formattedExceeds } from "./season-plan.ts";
+
+test("Applied shows on Skip, Over ignores 0, split matches", () => {
+  assert.equal(formattedExceeds("0.36", "0"), false);
+  assert.equal(formattedExceeds("2.5", "1.0"), true);
+  const shares = [0.57, 0.43];
+  const header = shares.map((s) => `${Math.round(s * 100)}%`).join("/");
+  assert.equal(header, "57%/43%");
+});
+```
+
+### 9. Verify
+
+```bash
+node --test src/lib/field/plan-apply.test.ts
+```
+
+- Applied shows the applied amount even when the row is Skip, and the export is not truncated.  
+- The split header matches the vine-count split.  
+- Plan and Apply show the same Left and the same Skip.  
+- A 0 or Skip row is not called Over; a real overload still warns.  
+- Send is blocked when the load exceeds on hand, and a negative load shows a message.  
+- Reports round like Plan, and the spray count matches the sends.  
+- Stage popups match Plan.

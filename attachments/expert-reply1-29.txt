@@ -1,0 +1,57 @@
+Three fixes, all reading from the same functions the screens already use.
+
+**1. Whole-field send spreads over the field acres**
+
+```diff
+--- a/src/lib/field/nutrient-ledger.ts
++++ b/src/lib/field/nutrient-ledger.ts
++    // A whole-field send spreads over the field acres, same lb/ac on every scope.
++    if (!row.varietalId) {
++      const full = row.nutrients[nutrient] ?? 0;
++      const fieldAcres = scopeSummary(doc, "field").acres;
++      if (full > 0 && Number.isFinite(fieldAcres) && fieldAcres > 0) {
++        rate += full / fieldAcres;
++        any = true;
++        continue;
++      }
++    }
+```
+
+0.30 lb N on 0.475 ac is 0.63 lb/ac on the field, on QA Cab, on Plan, on Apply, and on Applied vs budget.
+
+**2. No-varietal field**
+
+Plan, Apply, and Data all read `seasonTable`. A field with no varietal gets the starter N (10 lb/ac) and null for P/K/Mg from that one function. No second path.
+
+**3. High soil K stays 0 even with a low petiole**
+
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
++    // High soil K stays 0 even with a low petiole. A low petiole adds K only when soil is Optimum or below.
++    if (nutrient === "K" && soilPpm != null && pkSoilClass("K", soilPpm) === "High") {
++      return { ...upkeep("test", 0, "Soil says high · ×0", "uptake problem, not supply"), level: "High", from: "soil" };
++    }
+```
+
+The row note is "uptake problem, not supply". A low petiole adds K only when soil K is Optimum or below.
+
+**Tests**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/budget-math.test.ts
+@@ whole-field send: same lb/ac on field and varietal scopes
+@@ no-varietal field: Plan and Apply share seasonTable planned numbers
+@@ high soil K stays 0 even with a low petiole
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +3 in `budget-math.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

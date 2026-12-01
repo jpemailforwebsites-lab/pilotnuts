@@ -1,0 +1,40 @@
+The box now opens with the saved target and keeps it after Save.
+
+```diff
+--- a/src/components/field/plan-screen.tsx
++++ b/src/components/field/plan-screen.tsx
+   saveSeasonTarget,
++  seasonTarget,
+ function TargetLine(props: { docId: string; season: number; scopeId: string; nutrient: Nutrient; onSaved: () => void }) {
+-  const [text, setText] = useState("");
++  const saved = seasonTarget(props.docId, props.season, props.scopeId, props.nutrient);
++  const [text, setText] = useState(saved == null ? "" : String(saved));
+   return (
+     <form onSubmit={(event) => {
+       event.preventDefault();
+       const value = text.trim() === "" ? null : Number(text);
+       if (value != null && (!Number.isFinite(value) || value < 0)) return;
+       saveSeasonTarget(props.docId, props.season, props.scopeId, props.nutrient, value);
+       props.onSaved();
+-      setText("");
++      setText(value == null ? "" : String(value));
+     }}>
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/plan-target-shows-saved.test.ts
+@@ Set my own target shows the saved value when opened
+```
+
+Opening "Set my own target" shows the saved value (for example 25 for N), including after reload. Blank + Save still clears it.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `plan-target-shows-saved.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

@@ -1,0 +1,122 @@
+```typescript
+// src/lib/field/lab-read.ts
+
+const READER_VERSION = "2026-11-30-layout";
+
+function numberIn(text: string): string {
+  let body = text.replace(/\s/g, "");
+  if (/^\d+,\d{1,3}$/.test(body) && !body.includes(".")) body = body.replace(",", ".");
+  else body = body.replace(/,/g, "");
+  const match = body.match(/([<>])?(\d+(?:\.\d+)?|\.\d+)/);
+  if (!match) return "";
+  return (match[1] ?? "") + (match[2]!.startsWith(".") ? `0${match[2]}` : match[2]!);
+}
+
+/** Layout-first: one clear header → table; name + number pairs → name-value; neither → null so the LLM runs. */
+function detectLayout(rows: { y: number; items: PosItem[] }[]): "table" | "namevalue" | null {
+  const headerRows = rows.filter((row) => {
+    const names = row.items.filter((item) => fieldFromText(item.str) && !fieldFromText(item.str)!.startsWith("Base sat"));
+    const nums = row.items.filter((item) => numberIn(item.str));
+    return names.length >= 3 && nums.length < names.length;
+  });
+  const dataRows = rows.filter((row) => {
+    const nums = row.items.filter((item) => numberIn(item.str) && !DEPTH_RE.test(item.str));
+    return nums.length >= 3;
+  });
+  if (headerRows.length === 1 && dataRows.length >= 1) return "table";
+  const nameValueRows = rows.filter((row) => {
+    const names = row.items.filter((item) => fieldFromText(item.str));
+    const nums = row.items.filter((item) => numberIn(item.str));
+    return names.length >= 1 && names.length <= 2 && nums.length >= 1;
+  });
+  if (nameValueRows.length >= 3) return "namevalue";
+  return null;
+}
+
+/** Clean table: only the one header row's columns. Every row under it is a sample. Sample number is never pH. */
+function parseCleanTable(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const headerRows = rows.filter((row) => {
+    const names = row.items.filter((item) => fieldFromText(item.str) && !fieldFromText(item.str)!.startsWith("Base sat"));
+    const nums = row.items.filter((item) => numberIn(item.str));
+    return names.length >= 3 && nums.length < names.length;
+  });
+  if (headerRows.length !== 1) return [];
+  const header = headerRows[0]!;
+  const cols: { x: number; field: string; unit: string }[] = [];
+  for (const item of header.items) {
+    const field = fieldFromText(item.str);
+    if (!field || field.startsWith("Base sat")) continue;
+    const unit = unitOf(item.str);
+    const near = cols.find((col) => Math.abs(col.x - item.x) < 18);
+    if (near) { if (unit) near.unit = unit; }
+    else cols.push({ x: item.x, field, unit });
+  }
+  if (cols.length < 3) return [];
+  cols.sort((a, b) => a.x - b.x);
+  const found: { y: number; label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] = [];
+  for (const data of rows) {
+    if (data.y === header.y) continue;
+    const nums = data.items.filter((item) => numberIn(item.str) && !DEPTH_RE.test(item.str));
+    if (nums.length < 3) continue;
+    const labelItem = data.items.find((item) => item.x < 80 && (/field|sample|block/i.test(item.str) || /^\d{1,3}$/.test(item.str.trim())));
+    const label = labelItem?.str.trim() || "";
+    const nutrients: { field: string; value: string; unit: string; method: string }[] = [];
+    const used = new Set<PosItem>();
+    for (const col of cols) {
+      const candidates = data.items.filter((item) => !used.has(item) && numberIn(item.str) && !DEPTH_RE.test(item.str) && Math.abs(item.x - col.x) < 28);
+      if (!candidates.length) continue;
+      const scored = candidates.map((item) => {
+        const isSampleId = col.field === "pH" && /^\d{1,2}$/.test(item.str.trim()) && item.x < 100;
+        const dist = Math.abs(item.x - col.x);
+        return { item, score: (isSampleId ? 100 : 0) + dist };
+      }).sort((a, b) => a.score - b.score);
+      const hit = scored[0]!.item;
+      if (scored[0]!.score >= 100) continue;
+      used.add(hit);
+      if (nutrients.some((row) => row.field === col.field)) continue;
+      const unit = unitOf(hit.str) || col.unit || "";
+      nutrients.push({ field: col.field, value: numberIn(hit.str), unit, method: "" });
+    }
+    if (nutrients.length >= 3) found.push({ y: data.y, label, nutrients });
+  }
+  found.sort((a, b) => a.y - b.y);
+  return found.map(({ label, nutrients }) => ({ label, nutrients }));
+}
+
+/** Name-value: each name owns the number immediately to its right, stopping at the next name. Two names per line is fine. */
+function parseNameValue(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const nutrients: { field: string; value: string; unit: string; method: string }[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const named = row.items.flatMap((item) => {
+      const field = fieldFromText(item.str);
+      return field ? [{ item, field }] : [];
+    }).sort((a, b) => a.item.x - b.item.x);
+    if (!named.length) continue;
+    for (let i = 0; i < named.length; i += 1) {
+      const name = named[i]!;
+      if (seen.has(name.field)) continue;
+      const nextX = named[i + 1]?.item.x ?? Infinity;
+      const right = row.items
+        .filter((item) => item.x > name.item.x + 4 && item.x < nextX && numberIn(item.str) && !DEPTH_RE.test(item.str))
+        .sort((a, b) => a.x - b.x);
+      if (!right.length) continue;
+      const hit = right[0]!;
+      const value = numberIn(hit.str);
+      if (!value) continue;
+      const unit = unitOf(hit.str) || unitOf(name.item.str) || unitOf(row.items.map((it) => it.str).join(" "));
+      seen.add(name.field);
+      nutrients.push({ field: name.field, value, unit, method: "" });
+    }
+  }
+  if (nutrients.length < 3) return [];
+  return [{ label: "", nutrients }];
+}
+
+function chooseSoilSamples(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const layout = detectLayout(rows);
+  if (layout === "table") return parseCleanTable(rows);
+  if (layout === "namevalue") return parseNameValue(rows);
+  return [];
+}
+```

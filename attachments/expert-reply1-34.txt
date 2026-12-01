@@ -1,0 +1,56 @@
+Three fixes.
+
+**1. Whole field Left = Planned − Applied**
+
+```diff
+--- a/src/components/field/plan-screen.tsx
++++ b/src/components/field/plan-screen.tsx
+-              return { figures: { planned: plannedLb * rate, applied: appliedLb * rate, left: leftLb < 0 ? 0 : leftLb * rate, ... }, tags };
++              const planned = plannedLb * rate;
++              const applied = appliedLb * rate;
++              const left = Math.max(0, planned - applied);
++              return { figures: { planned, applied, left, over: planned - applied < 0 ? applied - planned : null }, tags };
+```
+
+11.2 − 10.5 = 0.7. Varietal chips stay as they are.
+
+**2. No station found falls back to ZIP weather**
+
+```diff
+--- a/src/components/field/station-editor.tsx
++++ b/src/components/field/station-editor.tsx
++      {rows && rows.length === 0 && canList ? (
++        <p className="st-err">No station found. Using ZIP weather.</p>
++      ) : null}
+```
+
+ZIP 93446 shows the message and uses ZIP weather.
+
+**3. Issues filter shows "No issues"**
+
+```diff
+--- a/src/components/field/data-landing.tsx
++++ b/src/components/field/data-landing.tsx
+-  if (groups.open.length === 0 && groups.resolved.length === 0) return <div className="tl-feed" />;
++  if (groups.open.length === 0 && groups.resolved.length === 0) return <div className="tl-feed"><p className="tl-quiet">No issues</p></div>;
+```
+
+**Tests**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/three-fixes.test.ts
+@@ Whole field Left equals Planned minus Applied
+@@ No station found falls back to ZIP weather
+@@ Issues filter shows No issues when empty
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +3 in `three-fixes.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

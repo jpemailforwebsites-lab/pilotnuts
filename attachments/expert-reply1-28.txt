@@ -1,0 +1,31 @@
+Apply now shows the same "Needed ·" prefix as Plan for Good time and Spray now tags.
+
+```diff
+--- a/src/components/apply/FoliarBudget.tsx
++++ b/src/components/apply/FoliarBudget.tsx
+             ) : met ? <em className="sp-tag is-good">Met</em> : cue.tag ? (
+               <>
++                {cue.tag.word === "Good time" || cue.tag.word === "Spray now" ? "Needed · " : null}
+                 <em className={`sp-tag is-${cue.tag.tone === "off" ? "late" : cue.tag.tone}`}>{cue.tag.word}</em>
+                 {cue.tag.trail ? <span className="sp-tag-note">{cue.tag.trail}</span> : null}
+               </>
+             ) : cue.line}
+```
+
+```diff
+--- a/src/lib/field/plan-apply-words.test.ts
++++ b/src/lib/field/plan-apply-words.test.ts
+@@ Plan and Apply show the same full words, including Needed ·
+```
+
+P at Dormant, B at Dormant, and Mg at Budbreak now read "Needed · Good time" on both screens. Amounts are unchanged.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, `plan-apply-words.test.ts` extended. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

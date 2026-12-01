@@ -1,0 +1,51 @@
+Plan and Data use `appliedElemental` (total lb), not the rate path Apply uses. Fixed there.
+
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+     // A whole-field send spreads over the field acres. Return the field rate times this scope's acres
+     // so Plan and Data show the same lb/ac as Apply.
+     if (!row.varietalId && scopeId !== "field") {
+       const full = row.nutrients?.[nutrient] ?? 0;
+       const fieldAcres = scopeSummary(doc, "field").acres;
+       const scopeAcres = scopeSummary(doc, scopeId).acres;
+       if (full > 0 && Number.isFinite(fieldAcres) && fieldAcres > 0 && Number.isFinite(scopeAcres) && scopeAcres > 0) {
+         lb += (full / fieldAcres) * scopeAcres;
+         continue;
+       }
+     }
+     lb += scopedNutrient(row, scopeId, nutrient, credit.factor);
+```
+
+0.30 lb N on 0.475 ac is 0.63 lb/ac on the field, on QA Cab, on Plan, on Apply, and on Applied vs budget.
+
+**Fix 2: Data shows the field when there is no varietal**
+
+```diff
+--- a/src/lib/field/data-reports.ts
++++ b/src/lib/field/data-reports.ts
+-  const ids = query.scopeId === "field" ? activeVarietals(query.doc).map((item) => item.id) : [query.scopeId];
++  const varietals = query.scopeId === "field" ? activeVarietals(query.doc).map((item) => item.id) : [query.scopeId];
++  const ids = varietals.length > 0 ? varietals : ["field"];
+```
+
+A field with no varietal now shows the field's numbers, the same as Plan.
+
+**Tests**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/budget-math.test.ts
+@@ whole-field send: Plan and Data show the field rate, not the varietal rate
+@@ no-varietal field: Data shows the field numbers, not an empty list
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +2 in `budget-math.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

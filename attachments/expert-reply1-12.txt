@@ -1,0 +1,64 @@
+The Plan table now shows a leaf line under each nutrient that has a petiole/leaf flag, and the Add-to-plan flight carries it.
+
+```diff
+--- a/src/lib/lab-analyzer/plan-chips.ts
++++ b/src/lib/lab-analyzer/plan-chips.ts
++export type FoliarLeaf = { key: string; value: string; unit: string; status: "LOW" | "OK" | "HIGH" };
++export function foliarLeafLines(report: LabReport): FoliarLeaf[] { /* tissue only; one line per flagged nutrient */ }
++export function foliarLeafText(leaf: FoliarLeaf): string { /* "4.33%" or "134 ppm" */ }
+```
+
+```diff
+--- a/src/components/field/plan-screen.tsx
++++ b/src/components/field/plan-screen.tsx
++const petioleRead = reports.filter(tissue).sort(newest)[0] ?? null;
++const foliarByKey = new Map(petioleRead ? foliarLeafLines(petioleRead).map(...) : []);
+ {foliarByKey.get(row.nutrient) ? (
+-  <span data-plan-chip=... hidden />
++  <span className={`sp-leaf is-${status}`} data-plan-chip={row.nutrient}>
++    <img src={stageIconSrc("Shoot")} alt="" />
++    <em>{foliarLeafText(leaf)}</em>
++  </span>
+ ) : <span data-plan-chip=... hidden />}
+-setFlight({ chips })
++setFlight({ chips, foliar: report.kind === "tissue" })
+```
+
+```diff
+--- a/src/components/field/lab-results.tsx
++++ b/src/components/field/lab-results.tsx
+ export function PlanChipFlight(props: { chips; foliar?: boolean; onDone }) {
+   {props.foliar ? <img src={stageIconSrc("Shoot")} /> : null}
+-  {item.label}
++  <em style={{ color: status === "OK" ? "#3dba6a" : "#e07060" }}>{foliar ? value : label}</em>
+ }
+```
+
+```diff
+--- a/src/season-ui.css
++++ b/src/season-ui.css
++.sp-leaf{display:inline-flex;align-items:center;gap:4px;margin-top:2px;font:600 12px/1 var(--font-ui)}
++.sp-leaf img{width:14px;height:14px}
++.sp-leaf.is-low,.sp-leaf.is-high{color:#e07060}
++.sp-leaf.is-ok{color:#3dba6a}
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/foliar-leaf-line.test.ts
+@@ leaf line shows for a petiole read and hides when none
+@@ leaf line color follows the petiole flag: red low, OK green
+@@ Add to plan flight carries the foliar leaf line
+```
+
+Under each nutrient name, the latest petiole/leaf read shows a Shoot leaf icon and the lab value, red for Low and the chip OK green for OK. No line when there is no petiole read or no flag for that nutrient. The Add-to-plan flight carries the same leaf line onto the rows. Soil budgets and the lab readers are untouched.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +3 in `foliar-leaf-line.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

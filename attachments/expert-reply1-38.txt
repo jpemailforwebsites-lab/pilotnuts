@@ -1,0 +1,48 @@
+```typescript
+// src/components/field/book-pages.tsx
+
+import { ..., displayValveName, ... } from "@/lib/field/units";
+
+// ValveScreen heading uses the valve's own name
+const title = displayValveName(valve.name, valveIndex);
+return (
+  <Page className="vp-page" title={title} name={title} ...>
+    <p className="vp-sub">
+      <ValveMarker n={n} />
+      <span>{census.planted.toLocaleString("en-US")} {census.planted === 1 ? "vine" : "vines"} · {galHr.toLocaleString("en-US")} gal/hr</span>
+    </p>
+    ...
+  </Page>
+);
+
+// list and overview pills also use singular
+{vines.toLocaleString("en-US")} {vines === 1 ? "vine" : "vines"}
+{item.vines.toLocaleString("en-US")} {item.vines === 1 ? "vine" : "vines"}
+```
+
+```typescript
+// src/lib/field/season-plan.ts
+
+import { ..., planAcres, ... } from "./math.ts";
+
+/** Whole field uses the one field estimate (grid plus lane, or the typed number). */
+export function applyBudgetAcres(doc: FieldDoc, method: string, whole: boolean, nothingUnchecked: boolean): number {
+  if (whole) return planAcres(doc);
+  if (method === "fertigation" && nothingUnchecked) {
+    const wa = wateredAcres(doc);
+    if (wa > 0) return wa;
+  }
+  return scopeSummary(doc, "field").acres;
+}
+```
+
+```typescript
+// src/components/field/plan-screen.tsx
+
+// Prefer lab chip status (same getStatus / range as Lab results) over plan.level
+const leaf = foliarByKey.get(row.nutrient);
+const statusWord = leaf ? (leaf.status === "LOW" ? "Low" : leaf.status === "HIGH" ? "High" : "OK") : (row.plan.level === "Low" ? "Low" : row.plan.level === "High" ? "High" : null);
+const low = statusWord === "Low";
+...
+{statusWord && !isWhole ? <em className={statusWord === "Low" ? "sp-low" : statusWord === "High" ? "sp-high" : "sp-ok"}>{statusWord}</em> : null}
+```

@@ -1,0 +1,188 @@
+```typescript
+// src/lib/field/lab-read.ts (key changes)
+
+function fieldFromText(text: string): string | null {
+  const lower = text.toLowerCase();
+  const n = normName(text);
+  if (!n) return null;
+  const isSat = /sat|%|percent|base/.test(lower) && /[kmgcnah]/.test(n);
+  if (isSat) {
+    if (/k/.test(n)) return "Base sat K";
+    if (/mg/.test(n)) return "Base sat Mg";
+    if (/ca/.test(n)) return "Base sat Ca";
+    if (/na/.test(n)) return "Base sat Na";
+    if (/h/.test(n)) return "Base sat H";
+  }
+  if (/organic|orgmatter/.test(n)) return "OM";
+  if (/bray/.test(n)) return "Bray P";
+  if (/olsen/.test(n)) return "Olsen P";
+  if (/^phosphorus|^p2o5|^p$/.test(n)) return "P";
+  if (/^potassium|^k$/.test(n)) return "K";
+  if (/^magnesium|^mg$/.test(n)) return "Mg";
+  if (/^calcium|^ca$/.test(n)) return "Ca";
+  if (/^sodium|^na$/.test(n)) return "Na";
+  if (/buffer/.test(n)) return "Buffer pH";
+  if (/^soilph|^soil$|^ph$/.test(n)) return "pH";
+  if (/^cec|capacity/.test(n)) return "CEC";
+  if (/nitrate|^no3/.test(n)) return "Nitrate-N";
+  if (/^sulfur|^sulphur|^s$|^sulfate|^sulphate|^so4/.test(n)) return "S";
+  if (/^zinc|^zn$/.test(n)) return "Zn";
+  if (/^manganese|^mn$/.test(n)) return "Mn";
+  if (/^copper|^cu$/.test(n)) return "Cu";
+  if (/^boron|^b$/.test(n)) return "B";
+  if (/chloride|^cl$/.test(n)) return "Cl";
+  if (/^iron|^fe$/.test(n)) return "Fe";
+  if (/solublesalt|solsalt|^salts$|^soluble$/.test(n)) return "Soluble salts";
+  return null;
+}
+
+function parseColumnTable(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const found: { y: number; headerY: number; label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] = [];
+  const dataRows = rows.filter((row) => {
+    const nums = row.items.filter((item) => /^\d/.test(item.str) && numberIn(item.str) && !DEPTH_RE.test(item.str));
+    return nums.length >= 3 && nums.some((item) => { const n = parseFloat(numberIn(item.str)); return n >= 10 || numberIn(item.str).includes("."); });
+  });
+  for (const data of dataRows) {
+    const headerRows = rows.filter((row) => Math.abs(row.y - data.y) > 2 && Math.abs(row.y - data.y) < 80 && row.items.filter((item) => numberIn(item.str)).length < 3);
+    const cols: { x: number; field: string; unit: string }[] = [];
+    for (const header of headerRows) {
+      for (const item of header.items) {
+        if (/%/.test(item.str) && !/sat|base/.test(item.str.toLowerCase())) continue;
+        const field = fieldFromText(item.str);
+        if (!field) continue;
+        const unit = unitOf(item.str);
+        const near = cols.find((col) => Math.abs(col.x - item.x) < 18);
+        if (near) { if (field === "Buffer pH" || field === "Bray P" || field.startsWith("Base sat")) near.field = field; if (unit) near.unit = unit; }
+        else cols.push({ x: item.x, field, unit });
+      }
+    }
+    if (cols.length < 3) continue;
+    cols.sort((a, b) => a.x - b.x);
+    const label = data.items.find((item) => /^\d{1,2}$/.test(item.str) && item.x < 100)?.str || "";
+    const nutrients: { field: string; value: string; unit: string; method: string }[] = [];
+    const used = new Set<PosItem>();
+    for (const col of cols) {
+      const candidates = data.items.filter((item) => !used.has(item) && numberIn(item.str) && !DEPTH_RE.test(item.str) && Math.abs(item.x - col.x) < 22);
+      if (!candidates.length) continue;
+      const scored = candidates.map((item) => {
+        const itemUnit = unitOf(item.str) || col.unit;
+        const isSat = /%|meq|mmolc|sat/.test(itemUnit.toLowerCase()) || col.field.startsWith("Base sat");
+        const dist = Math.abs(item.x - col.x);
+        return { item, score: (isSat ? 10 : 0) + dist };
+      }).sort((a, b) => a.score - b.score);
+      const hit = scored[0]!.item;
+      used.add(hit);
+      if (nutrients.some((row) => row.field === col.field)) continue;
+      const near = rows.filter((row) => Math.abs(row.y - data.y) > 1 && Math.abs(row.y - data.y) < 80);
+      const unit = unitOf(hit.str) || col.unit || "";
+      nutrients.push({ field: col.field, value: numberIn(hit.str), unit, method: methodForColumn(near, col.x) });
+    }
+    if (nutrients.length >= 3) {
+      const headerY = headerRows.reduce((best, row) => Math.abs(row.y - data.y) < Math.abs(best - data.y) ? row.y : best, headerRows[0]?.y ?? data.y);
+      found.push({ y: data.y, headerY, label, nutrients });
+    }
+  }
+  const down = found.length ? found[0]!.y - found[0]!.headerY : 1;
+  found.sort((a, b) => down > 0 ? a.y - b.y : b.y - a.y);
+  return found.map(({ label, nutrients }) => ({ label, nutrients }));
+}
+
+export function looksLikeSoilReport(text: string): boolean {
+  const lower = text.toLowerCase();
+  const hasTissueWord = /\bpetioles?\b/.test(lower) || /\b(blades?|leafs?|ear[\s-]?leafs?|leaf[\s-]?blades?)\b/.test(lower);
+  const soilIndicators = [
+    /\bcec\b/,
+    /organic matter/,
+    /buffer ph/,
+    /base sat/,
+    /meq\/100g/,
+    /mmho\/cm/,
+    /soluble salts/,
+    /\bolsen\b/,
+    /\bbray\b/,
+    /\bmehlich\b/,
+    /soil analysis/,
+    /soil report/,
+    /soil health/,
+    /soil test/,
+  ];
+  const soilHits = soilIndicators.filter((re) => re.test(lower)).length;
+  if (soilHits >= 2) return true;
+  if (hasTissueWord) return false;
+  return /\bsoil report\b/.test(lower) || soilHits >= 1;
+}
+
+export function printedRangeMap(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const lines = text.split(/\n/);
+  const claim = (key: string, lo: string, hi: string) => {
+    if (!key || out[key]) return;
+    out[key] = `${lo}–${hi}`;
+  };
+  const isCommentRange = (line: string): boolean => {
+    const l = line.toLowerCase();
+    if (/\brange\b|\bsufficiency\b|\bnormal\b|\boptimum\b|\bdesired\b|\btarget\b/.test(l)) return false;
+    return /\blbs?\b|\bgypsum\b|\brecommend\b|\bapply\b|\bapplication\b|\bton\b|\bacre\b|\bcomment\b/.test(l);
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (isCommentRange(line)) continue;
+    const names = namesOn(line);
+    const ranges = rangesOn(line);
+    if (names.length && ranges.length) {
+      for (const range of ranges) {
+        const start = range.index ?? 0;
+        const before = names.filter((name) => name.index < start);
+        const name = before[before.length - 1];
+        if (!name) continue;
+        if (start - name.index > 48) continue;
+        claim(name.key, range[1] ?? "", range[2] ?? "");
+      }
+      continue;
+    }
+    if (!ranges.length || names.length) continue;
+    let prior: { key: string }[] | null = null;
+    for (let j = i - 1; j >= 0 && i - j <= 3; j--) {
+      const prevNames = namesOn(lines[j] ?? "");
+      if (prevNames.length && !rangesOn(lines[j] ?? "").length) {
+        prior = prevNames;
+        break;
+      }
+    }
+    if (!prior) continue;
+    const keys: string[] = [];
+    for (const hit of prior) if (!keys.includes(hit.key)) keys.push(hit.key);
+    if (keys.length === ranges.length || (keys.length === 1 && ranges.length === 1)) {
+      const width = Math.min(keys.length, ranges.length);
+      for (let n = 0; n < width; n++) claim(keys[n] ?? "", ranges[n]?.[1] ?? "", ranges[n]?.[2] ?? "");
+    }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (isCommentRange(line)) continue;
+    const names = namesOn(line);
+    const keys: string[] = [];
+    for (const hit of names) if (!keys.includes(hit.key)) keys.push(hit.key);
+    if (keys.length !== 1) continue;
+    const key = keys[0] ?? "";
+    if (!key || out[key]) continue;
+    const rowNums = line.match(/\d+(?:\.\d+)?/g) ?? [];
+    const lo = (rowNums.length === 1 ? rowNums[0] : null) ?? nearestLone(lines, i, -1);
+    const hi = nearestLone(lines, i, 1);
+    if (!lo || !hi) continue;
+    claim(key, trimPrintedNum(lo), trimPrintedNum(hi));
+  }
+  return out;
+}
+```
+
+```typescript
+// src/lib/field/lab-read.server.ts (rules additions)
+
+"Match each number strictly to its own heading/column. Do not swap or misassign (e.g. never put a Cl value under S, never show acidity as Base sat H, never show a deeper-depth pH as Buffer pH, never invent a Buffer pH or Na that is not printed, never put CEC under P, never put a % saturation under K).",
+"For the main nutrient value (P, K, Ca, Mg, Na, S, Zn, etc.), prefer the column whose unit is ppm, mg/kg, lb/ac, or lbs/acre. Do not use a Base Saturation %, meq/100g, or mmolc column as the main nutrient value. Those go to Base sat K, Base sat Ca, Base sat Mg, Base sat Na, or Base sat H.",
+"OM stays in %. Soluble salts stay in mmho/cm or dS/m. Never force them to ppm.",
+"A comma decimal such as 5,2 or 94,6 is 5.2 or 94.6. Keep it as a decimal.",
+"Extract EVERY sample printed on the report, no matter how many (including 36 or more). One object per printed sample. Use the exact sample name or id printed. Use an empty label when the page does not name the sample. Do not use the laboratory name as a sample label. Count only real sample rows or columns. Do not count header rows, total rows, recommendation rows, or comment rows as samples.",
+"Only include a rangeText if the report itself prints a sufficiency, normal, or optimum range for that exact nutrient, next to or under that nutrient. Never pull a range from comment text, recommendation text, or nearby prose (for example, do not use '400-500 lbs gypsum' as a range for K). If no range is printed for a nutrient, leave rangeText empty.",
+```

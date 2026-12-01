@@ -1,0 +1,109 @@
+```diff
+--- a/src/components/field/soil-lab-import.tsx
++++ b/src/components/field/soil-lab-import.tsx
+@@ -14,6 +14,7 @@
+ import type { LabLedger } from "@/lib/lab-analyzer/applied";
+ import type { LabBudgetContext } from "@/lib/lab-analyzer/engine";
+ import { ScopeChip, ScopeRow } from "./scope-chip";
++import { NutrientBadge } from "./element-mark";
+ 
+ type DraftRow = CheckRow;
+ type Spot = { row: number; vine: number };
+@@ -255,6 +256,7 @@
+   const [samples, setSamples] = useState<LabSample[]>([]);
+   const [sampleScopes, setSampleScopes] = useState<string[]>([props.scopeId]);
+   const [sampleIndex, setSampleIndex] = useState(0);
++  const [layerIndex, setLayerIndex] = useState(0);
+   const [picked, setPicked] = useState(true);
+   const [depth] = useState("");
+   const [labNumber] = useState("");
+@@ -311,13 +313,32 @@
+     });
+   }
+ 
+-  function showSample(sample: LabSample) {
+-    const drafts = sample.fields.map(toDraft);
++  function showSample(sample: LabSample, layer = 0) {
++    const layers = sample.layers ?? [];
++    const useLayer = layers.length > 0 && layer < layers.length ? layers[layer] : null;
++    const source = useLayer ? useLayer.fields : sample.fields;
++    const drafts = source.map(toDraft);
+     setRows(drafts);
+     setPicked(true);
+     if (sample.date) setDate(normalizeServerReportDate(sample.date));
+     rememberSample(sample.label);
+     foldShut(drafts);
++    setLayerIndex(layer);
++  }
++
++  function switchLayer(index: number) {
++    const sample = samples[sampleIndex];
++    if (!sample?.layers || index < 0 || index >= sample.layers.length || index === layerIndex) return;
++    const updatedLayers = sample.layers.map((l, i) => i === layerIndex ? { ...l, fields: fieldsFromRows(rows) } : l);
++    const stored = samples.map((s, i) => i === sampleIndex ? { ...s, layers: updatedLayers } : s);
++    setSamples(stored);
++    setLayerIndex(index);
++    const next = updatedLayers[index];
++    if (next) {
++      const drafts = next.fields.map(toDraft);
++      setRows(drafts);
++      foldShut(drafts);
++    }
+   }
+ 
+   function fieldsFromRows(drafts: DraftRow[]): LabSample["fields"] {
+@@ -706,6 +727,8 @@
+   }
+ 
+   const nutrientRows = checkRoster(rows, kind === "tissue" ? TISSUE_CHECK_ORDER : SOIL_CHECK_ORDER);
++  const hasLayers = Boolean(samples[sampleIndex]?.layers?.length);
++  const isDeep = hasLayers && layerIndex > 0;
+   const screenItems = kind === "soil" ? [
+     ...SCREEN_ALWAYS.map((nutrient) => {
+       const row = rows.find((item) => item.field === nutrient || item.nutrient === nutrient);
+@@ -795,11 +818,26 @@
+               </div>
+             )}
+           </div>
++          {kind === "soil" && samples[sampleIndex]?.layers && samples[sampleIndex].layers!.length > 1 ? (
++            <div style={{ display: "flex", background: "#141614", borderRadius: 12, padding: 4, marginTop: 12, border: "1px solid #2a2c2a" }}>
++              {samples[sampleIndex].layers!.map((layer, i) => {
++                const on = i === layerIndex;
++                return (
++                  <button key={layer.depth} type="button" onClick={() => switchLayer(i)} style={{
++                    flex: 1, height: 36, borderRadius: 8, border: 0,
++                    background: on ? "#1c1e1c" : "transparent",
++                    color: on ? "#c9a227" : "#a0a090",
++                    fontSize: 14, fontWeight: on ? 600 : 400, cursor: "pointer",
++                  }}>{layer.depth}</button>
++                );
++              })}
++            </div>
++          ) : null}
+           {kind === "soil" ? (
+             <>
+               <div style={{ fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", color: "#a0a090", margin: "20px 0 8px" }}>Soil screen</div>
+               <div style={card}>
+-                {screenItems.map((item, index) => (
++                {(isDeep ? screenItems.filter((item) => item.value.trim()) : screenItems).map((item, index) => (
+                   <div key={item.field} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, height: 48, padding: "0 12px", borderTop: index === 0 ? "none" : "1px solid #2a2c2a" }}>
+                     <span style={{ color: "#eeece4", fontSize: 15 }}>{item.label}</span>
+                     <ValuePill value={item.value} unit={displayUnit(item)} doubt={Boolean(item.value.trim() && rowDoubtful(item))} label={item.label} onChange={(value) => putValue(item.field, item.nutrient, value, item.unit)} />
+@@ -810,7 +848,7 @@
+           ) : null}
+           <div style={{ fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", color: "#a0a090", margin: "20px 0 8px" }}>Nutrients</div>
+           <div style={card}>
+-            {nutrientRows.map((row, index) => {
++            {(isDeep ? nutrientRows.filter((row) => row.value.trim()) : nutrientRows).map((row, index) => {
+               const openRow = rowOpen(open, row);
+               const check = needsCheck(row);
+               const name = nutrientName(row);
+@@ -821,6 +859,7 @@
+                 <div key={`${row.field}-${index}`} style={{ position: "relative", borderTop: index === 0 ? "none" : "1px solid #2a2c2a" }}>
+                   <div style={{ display: "flex", alignItems: "center", gap: 10, height: 56, padding: "0 12px" }}>
+                     <button type="button" onClick={() => toggleRow(row)} style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, minWidth: 0, background: "none", border: 0, padding: 0, cursor: "pointer", textAlign: "left" }}>
++                      {isPlanNutrient(row.nutrient) ? <NutrientBadge nutrient={row.nutrient} /> : null}
+                       <span style={{ color: "#eeece4", fontSize: 15, fontWeight: 600 }}>{name}</span>
+                       {check ? <NotFoundBadge /> : null}
+                     </button>
+```

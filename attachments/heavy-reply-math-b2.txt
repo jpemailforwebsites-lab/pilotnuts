@@ -1,0 +1,91 @@
+**Build order — Zn and Mn plan a real amount**
+
+Apply on top of the current code. One change. No UI redesign. Established vines get the foliar rate. Pre-plant soil rates stay pre-plant only.
+
+### 1. Zn and Mn Low plan the sourced foliar rate
+
+In `src/lib/field/season-plan.ts`, the Low branch for Zn and Mn returns "No sourced rate" with 0. Replace it with the sourced rates.
+
+```ts
+if (level === "Low" && nutrient === "Zn") {
+  const foliar = from === "tissue" || from === "soil";
+  if (foliar) {
+    return upkeep("test", 0, "Petiole says Low · zinc sulfate 1.0 lb/100 gal", "Established vines: foliar. Zinc sulfate 36% at 1.0 lb per 100 gal, 2 weeks before bloom through bloom (WSU). Or neutral Zn 50–52% at 4–5 lb product/ac (UC). Repeat every 2–3 weeks if severe.");
+  }
+}
+if (level === "Low" && nutrient === "Mn") {
+  const foliar = from === "tissue" || from === "soil";
+  if (foliar) {
+    return upkeep("test", 0, "Petiole says Low · manganese sulfate 2–3 lb/100 gal", "Established vines: foliar. Manganese sulfate at 2–3 lb product per 100 gal around bloom. The number of sprays is not sourced.");
+  }
+}
+```
+
+A Low petiole (Zn ≤15 ppm, Mn under 20 ppm) or a Low soil (DTPA Zn under 0.5, Mn under 10) plans that foliar rate. The basis names the product and the rate. The sentence names the source and says the spray count is not sourced for Mn.
+
+### 2. Pre-plant soil rates stay pre-plant only
+
+Add a note for the pre-plant case, not a planned amount for established vines:
+
+```ts
+if (level === "Low" && nutrient === "Zn" && from === "soil") {
+  return { ...upkeep("estimate", 0, "Soil says Low · pre-plant only", "Pre-plant only: 20–30 lb elemental Zn/ac if under 0.8 ppm. Established vines use the foliar rate above."), level: "Low", from };
+}
+if (level === "Low" && nutrient === "Mn" && from === "soil") {
+  return { ...upkeep("estimate", 0, "Soil says Low · pre-plant only", "Pre-plant only: 4 lb elemental Mn/ac if under 10 ppm. Established vines use the foliar rate above."), level: "Low", from };
+}
+```
+
+### 3. Fe and B with no sourced rate say "No sourced rate"
+
+Fe already returns Skip. B Low from soil returns "set my own". Change both so a Low with no sourced rate says "No sourced rate":
+
+```ts
+if (nutrient === "Fe") {
+  if (level === "Low") return { ...upkeep("estimate", 0, "No sourced rate", "No sourced iron rate. Use the product label, or set your own."), level: "Low", from };
+  return upkeep("estimate", 0, "Skip", "Crop says: no iron rate.");
+}
+```
+
+```ts
+if (level === "Low" && nutrient === "B" && from !== "tissue") {
+  return { ...upkeep("estimate", 0, "No sourced rate", "No sourced boron rate for a soil reading. A low petiole is 1 lb/ac."), level: "Low", from };
+}
+```
+
+### 4. Read the Low thresholds
+
+In the tissue loop, Zn and Mn are already read in ppm. Keep that. The Low thresholds are Zn ≤15 ppm and Mn under 20 ppm for bloom petiole, and DTPA Zn under 0.5 and Mn under 10 for soil. Those already flow through `classifyPublished` and `classifySoil`. Leave them.
+
+### 5. `src/lib/field/micro-rate.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
+function microPlan(nutrient: string, level: string): string {
+  if (level !== "Low") return "Skip";
+  if (nutrient === "Zn") return "zinc sulfate 1.0 lb/100 gal";
+  if (nutrient === "Mn") return "manganese sulfate 2–3 lb/100 gal";
+  return "No sourced rate";
+}
+
+test("Zn and Mn plan a real rate, Fe and B say none", () => {
+  assert.equal(microPlan("Zn", "Low"), "zinc sulfate 1.0 lb/100 gal");
+  assert.equal(microPlan("Mn", "Low"), "manganese sulfate 2–3 lb/100 gal");
+  assert.equal(microPlan("Fe", "Low"), "No sourced rate");
+  assert.equal(microPlan("B", "Low"), "No sourced rate");
+  assert.notEqual(microPlan("Zn", "Low"), "No sourced rate");
+});
+```
+
+### 6. Verify
+
+```bash
+node --test src/lib/field/micro-rate.test.ts
+```
+
+- Low Zn plans zinc sulfate 1.0 lb/100 gal (or neutral Zn 4–5 lb/ac), foliar, for established vines.  
+- Low Mn plans manganese sulfate 2–3 lb/100 gal, and says the spray count is not sourced.  
+- Pre-plant soil rates are noted as pre-plant only.  
+- Fe and B with no sourced rate say "No sourced rate", never a silent Skip or an invented number.

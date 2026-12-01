@@ -1,0 +1,193 @@
+```diff
+--- a/src/lib/field/lab-read.ts
++++ b/src/lib/field/lab-read.ts
+@@ -41,7 +41,7 @@
+-const READER_VERSION = "2026-11-29-ward-s-order";
++const READER_VERSION = "2026-11-29-pk-method";
+@@ -599,6 +599,68 @@
++/** A printed method name, for any lab. Blank when the text names none. */
++function printedMethod(text: string): string {
++  const raw = text.replace(/\s+/g, " ").trim();
++  if (!raw) return "";
++  if (/^(o\s*-?\s*p|olsen|bicarbonate)\b/i.test(raw)) return "Olsen";
++  if (/^bray\b/i.test(raw)) return "Bray P1";
++  if (/^(ammonium\s*acetate|nh4\s*-?\s*oac)\b/i.test(raw)) return "Ammonium acetate";
++  if (/^dtpa\b/i.test(raw)) return "DTPA";
++  if (/^sulfate\b/i.test(raw)) return "sulfate-S";
++  if (/^(mehlich|m\s*-?\s*3)\b/i.test(raw)) return "Mehlich-3";
++  if (/^hot\s*water\b/i.test(raw)) return "Hot water";
++  return "";
++}
++
++function joinedPhrases(items: PosItem[]): { x: number; text: string }[] {
++  const sorted = [...items].filter((item) => item.str.trim()).sort((a, b) => a.x - b.x);
++  const out: { x: number; end: number; text: string }[] = [];
++  for (const item of sorted) {
++    const last = out[out.length - 1];
++    if (last && item.x - last.end < 14) {
++      last.text += item.str;
++      last.end = item.x + Math.max(item.str.length * 3, 4);
++    } else {
++      out.push({ x: item.x, end: item.x + Math.max(item.str.length * 3, 4), text: item.str });
++    }
++  }
++  return out.map((row) => ({ x: row.x, text: row.text }));
++}
++
++function methodForColumn(headerRows: { items: PosItem[] }[], x: number): string {
++  const marks: { x: number; method: string }[] = [];
++  for (const header of headerRows) {
++    const phrases = joinedPhrases(header.items);
++    for (const phrase of phrases) {
++      const method = printedMethod(phrase.text);
++      if (method) marks.push({ x: phrase.x, method });
++    }
++    for (let i = 0; i < phrases.length - 1; i += 1) {
++      const here = phrases[i]!;
++      const next = phrases[i + 1]!;
++      if (next.x - here.x > 55) continue;
++      const method = printedMethod(`${here.text} ${next.text}`);
++      if (method) marks.push({ x: here.x, method });
++    }
++  }
++  if (!marks.length) return "";
++  marks.sort((a, b) => a.x - b.x);
++  const group = new Set(["Ammonium acetate", "DTPA", "sulfate-S"]);
++  for (let i = 0; i < marks.length; i += 1) {
++    const here = marks[i]!;
++    if (!group.has(here.method)) continue;
++    const next = marks.slice(i + 1).find((mark) => group.has(mark.method))?.x ?? here.x + 90;
++    if (x >= here.x - 16 && x < next) return here.method;
++  }
++  let best = "";
++  let bestDist = 22;
++  for (const mark of marks) {
++    const dist = Math.abs(x - mark.x);
++    if (dist < bestDist) { best = mark.method; bestDist = dist; }
++  }
++  return best;
++}
+@@ -628,7 +690,8 @@
+-      nutrients.push({ field: col.field, value: numberIn(hit.str), unit: "", method: "" });
++      const near = rows.filter((row) => Math.abs(row.y - data.y) > 1 && Math.abs(row.y - data.y) < 80);
++      nutrients.push({ field: col.field, value: numberIn(hit.str), unit: "", method: methodForColumn(near, col.x) });
+```
+
+```diff
+--- a/src/lib/field/lab-read.server.ts
++++ b/src/lib/field/lab-read.server.ts
+-const READER_VERSION = "2026-11-29-ward-s-order";
++const READER_VERSION = "2026-11-29-pk-method";
+```
+
+```diff
+--- a/src/lib/field/soil-class.ts
++++ b/src/lib/field/soil-class.ts
+-  if (raw.includes("olsen") || raw.includes("bicarbonate")) return "Olsen";
++  if (raw.includes("olsen") || raw.includes("bicarbonate") || /^o\s*-?\s*p$/.test(raw)) return "Olsen";
+-  { nutrient: "P", method: "Olsen", low: 4, high: 10, ... },
+-  { nutrient: "K", method: "Ammonium acetate", low: 80, high: 240, ... },
++  { nutrient: "P", method: "Olsen", low: 6, high: 8, ... },
++  { nutrient: "K", method: "Ammonium acetate", low: 100, high: 220, ... },
+@@ classifySoil
+-  const band = SOIL_BANDS.find(...);
++  const pk = (input.nutrient === "P" && method === "Olsen") || (input.nutrient === "K" && method === "Ammonium acetate")
++    ? (input.nutrient === "P" ? { low: 6, high: 8 } : { low: 100, high: 220 })
++    : null;
++  const band = pk ?? SOIL_BANDS.find(...);
+```
+
+```diff
+--- a/src/lib/lab-analyzer/types.ts
++++ b/src/lib/lab-analyzer/types.ts
+-export type LabValue = { value: number; unit: string; rangeText?: string };
++export type LabValue = { value: number; unit: string; rangeText?: string; method?: string };
+```
+
+```diff
+--- a/src/lib/lab-analyzer/from-report.ts
++++ b/src/lib/lab-analyzer/from-report.ts
+         ...(r.rangeText ? { rangeText: r.rangeText } : {}),
++        ...(r.method ? { method: r.method } : {}),
+```
+
+```diff
+--- a/src/lib/lab-analyzer/engine.ts
++++ b/src/lib/lab-analyzer/engine.ts
+-    const fallback = displayRange(key, type, stage);
++    const methodRange = type === "soil" && !raw.rangeText
++      ? (key === "P" && /olsen|^o\s*-?\s*p$/i.test(raw.method ?? "") ? "[6–8]"
++        : key === "K" && /ammonium acetate|nh4\s*-?\s*oac/i.test(raw.method ?? "") ? "[100–220]"
++        : "")
++      : "";
++    const fallback = methodRange || displayRange(key, type, stage);
+```
+
+```diff
+--- a/src/lib/field/lab-read.test.ts
++++ b/src/lib/field/lab-read.test.ts
+-2026-11-29-ward-s-order
++2026-11-29-pk-method
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/ward-pk-method.test.ts
+@@ -0,0 +1,42 @@
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++import test from "node:test";
++import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
++import { classifySoil } from "./soil-class.ts";
++import { cachedLabRead, parsePositionedLab, rememberLabRead } from "./lab-read.ts";
++import { planFact } from "./season-plan.ts";
++
++async function itemsOf(path: string) {
++  const worker = await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs") as { WorkerMessageHandler?: unknown };
++  const host = globalThis as { pdfjsWorker?: { WorkerMessageHandler?: unknown } };
++  if (worker.WorkerMessageHandler) host.pdfjsWorker = { WorkerMessageHandler: worker.WorkerMessageHandler };
++  const data = new Uint8Array(readFileSync(path));
++  const doc = await getDocument({ data, isEvalSupported: false }).promise;
++  const page = await doc.getPage(1);
++  const content = await page.getTextContent();
++  const raw = content.items as Array<{ str?: string; transform?: number[]; height?: number }>;
++  return raw.map((item) => {
++    const transform = item.transform ?? [];
++    return { str: item.str ?? "", x: transform[4] ?? 0, y: transform[5] ?? 0, height: item.height || 10 };
++  });
++}
++
++test("ward-2.pdf: P is Olsen and Low, K is 0, budget has a P row", async () => {
++  const items = await itemsOf(new URL("./fixtures/ward-2.pdf", import.meta.url));
++  const read = parsePositionedLab(items, "soil");
++  assert.ok(read);
++  const sample = read!.samples[0]!;
++  const p = sample.fields.find((row) => row.field === "P" || row.field === "Olsen P");
++  const k = sample.fields.find((row) => row.field === "K");
++  assert.equal(p?.value, "5.4");
++  assert.equal(p?.method, "Olsen");
++  assert.equal(k?.value, "320");
++  assert.equal(k?.method, "Ammonium acetate");
++  assert.equal(classifySoil({ nutrient: "P", value: 5.4, unit: "ppm", method: "Olsen" }).level, "Low");
++  const fact = planFact({ nutrient: "P", crop: "wine", own: null, level: "Low", from: "soil", yieldTons: 5, soilPpm: 5.4, yieldKnown: true, yieldLabel: "5 t/ac" });
++  assert.ok(fact.lbPerAc != null && fact.lbPerAc > 0);
++  assert.equal(planFact({ nutrient: "K", crop: "wine", own: null, level: "High", from: "soil", yieldTons: 5, soilPpm: 320, yieldKnown: true, yieldLabel: "5 t/ac" }).lbPerAc, 0);
++  const hash = "a".repeat(64);
++  rememberLabRead(hash, "soil", read!);
++  assert.equal(cachedLabRead(hash, "soil")?.samples[0]?.fields.find((row) => row.field === "P")?.method, "Olsen");
++});
+```
+
+The reader now detects printed P and K methods for any lab: "O-P", "Olsen", "Bray", "M-3", "Mehlich", "Ammonium Acetate", "NH4OAc". Ward's "O-P" stores as Olsen and "Ammonium Acetate" stores as Ammonium acetate. Olsen P below 6 is Low (same cutoff the budget uses), so P 5.4 gets a budget row (build-up to 6 plus removal × yield). K 320 is High, so K is 0. Mehlich-3 and unknown methods stay unscored. `READER_VERSION` is `2026-11-29-pk-method`, so live re-reads saved labs.
+
+Attach `ward-2.pdf` to Build at `src/lib/field/fixtures/ward-2.pdf`.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, +1 in `ward-pk-method.test.ts`. Existing lab-import and lab-read tests unchanged (version string updated). |
+| Field | pass for plan/soil paths. Pre-existing 60 (styles locks, G-1–G-6, missing pdfjs fixtures) unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

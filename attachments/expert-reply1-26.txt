@@ -1,0 +1,32 @@
+The Plan, Apply, and Applied vs budget all read `seasonTable` → `additionPerAcre` → `finishFact`. `finishFact` now uses the same HIGH flag the lab screen shows.
+
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+   if (own != null && own > 0 && use.soilHigh) {
+     fact = { ...fact, basis: "Your target · Soil says high · your target still applies" };
++  } else if (own == null && use.soilHigh && (nutrient === "K" || nutrient === "P")) {
++    const name = nutrient === "K" ? "potassium" : "phosphorus";
++    fact = { ...fact, lbPerAc: 0, source: "test", level: "High", from: "soil", basis: "Soil says high · ×0", sentence: `Soil is rich in ${name}. The plan calls for it, but a high reading multiplies by 0.` };
+   } else if (own == null && use.basisPatch) {
+     fact = { ...fact, basis: use.basisPatch };
+   }
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/plan-high-k.test.ts
+@@ Plan seasonTable: K 229 HIGH with 4 t/ac and a fine petiole is less than 24
+```
+
+`classPick` already marks soil High when the lab shows HIGH. `finishFact` now sets K to 0 from that flag, so the Plan row, Apply, and Applied vs budget all drop from 24 to 0. The source is "test", not "estimate", so the "default" tag and the "fine reading" sentence go away. A Low petiole still overrides.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `plan-high-k.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

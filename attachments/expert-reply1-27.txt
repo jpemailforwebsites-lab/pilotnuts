@@ -1,0 +1,30 @@
+Apply now uses the same "Needed · next …" words as Plan when the current stage has no pace cue.
+
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+-  if (!cue) return { line: source, tag: null, source };
++  if (!cue) {
++    const next = nextCueStage(nutrient, at, crop, rows);
++    const memo = next ? `Needed · next ${next}` : "Needed";
++    return { line: memo, tag: null, source };
++  }
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/plan-apply-words.test.ts
+@@ Plan and Apply show the same status words for Mg at Dormant
+```
+
+Plan already said "Needed · next Budbreak" for Mg at Dormant. Apply was showing the plan basis ("Soil says enough · upkeep") when there was no pace cue. Now both read the same `nextCueStage` result. Amounts are unchanged.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `plan-apply-words.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

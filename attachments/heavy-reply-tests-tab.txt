@@ -1,0 +1,136 @@
+**Build order — Tests tab: remove, archive, age**
+
+Apply on top of the current code. One change. Keep the current page and styles. Do not touch the lab read page.
+
+### 1. `src/lib/field/plan-evidence.ts`
+
+Add an archived flag to `LabReport`:
+
+```ts
+archived?: boolean;
+archivedAt?: string;
+```
+
+Add these two helpers next to `deleteReport`:
+
+```ts
+export function archiveReport(id: string): boolean {
+  const book = read();
+  const row = book.reports.find((report) => report.id === id);
+  if (!row) return false;
+  row.archived = true;
+  row.archivedAt = new Date().toISOString();
+  write(book);
+  return true;
+}
+
+export function labAge(date: string, today: string): { years: number; months: number; due: boolean } {
+  const start = new Date(date);
+  const end = new Date(today);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return { years: 0, months: 0, due: false };
+  let months = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
+  if (end.getDate() < start.getDate()) months -= 1;
+  months = Math.max(0, months);
+  return { years: Math.floor(months / 12), months: months % 12, due: months >= 36 };
+}
+
+export function ageText(age: { years: number; months: number }): string {
+  if (age.years === 0) return `${age.months} mo`;
+  return `${age.years} yr ${age.months} mo`;
+}
+```
+
+### 2. `src/components/field/book-pages.tsx`
+
+Import `archiveReport`, `deleteReport`, `labAge`, `ageText`. Rewrite `TestsBlock` so each row matches the mocks.
+
+```tsx
+function TestsBlock(props: { doc: FieldDoc; varietal: Varietal; today: string; onAddSoil: (report?: LabReport) => void; onAddPetiole: (report?: LabReport) => void; editor: boolean }) {
+  const reports = reportsFor(props.doc.id, props.varietal.id);
+  const live = (kind: "soil" | "tissue") => reports.filter((r) => r.kind === kind && !r.archived).sort((a, b) => (a.savedAt < b.savedAt ? 1 : -1));
+  const archived = reports.filter((r) => r.archived);
+  const [open, setOpen] = useState(false);
+  const [ask, setAsk] = useState<LabReport | null>(null);
+  const soils = live("soil");
+  const tissues = live("tissue").filter(isPlanPetiole);
+  const row = (report: LabReport, label: string) => {
+    const age = report.kind === "soil" ? labAge(report.date, props.today) : null;
+    return (
+      <div key={report.id} className="fx-line" style={{ border: "1px solid #3A3428", borderRadius: 14, padding: "10px 12px", marginBottom: 8 }}>
+        <button type="button" onClick={() => report.kind === "soil" ? props.onAddSoil(report) : props.onAddPetiole(report)} style={{ flex: 1, textAlign: "left", background: "none", border: 0, color: "inherit" }}>
+          <b>{label}</b>
+          <small style={{ color: "#8A8173" }}> · {formatDay(report.date)}</small>
+          {age ? <span style={{ marginLeft: 6, fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "#1a3a2a", color: "#3D9A55" }}>{ageText(age)}</span> : null}
+          {age?.due ? <span style={{ marginLeft: 6, fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "#3a1a1a", color: "#c45c4a" }}>Retest due</span> : null}
+          {report.archived ? <span style={{ marginLeft: 6, fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "#2a2a28", color: "#8A8173" }}>Archived at dormancy</span> : null}
+        </button>
+        {props.editor && !report.archived ? <button type="button" aria-label="Remove" onClick={() => setAsk(report)} style={{ background: "none", border: "1px solid #3A3428", borderRadius: 8, color: "#8A8173", width: 28, height: 28 }}>×</button> : null}
+        <ChevronRight size={16} />
+      </div>
+    );
+  };
+  return (
+    <>
+      <p className="fs-k">Soil</p>
+      {props.editor ? <button type="button" onClick={() => props.onAddSoil()} style={{ float: "right", background: "none", border: 0, color: "#C9A227" }}>+ Add</button> : null}
+      {soils.map((soil) => row(soil, "Soil lab"))}
+      <p className="fs-k">Petiole</p>
+      {props.editor ? <button type="button" onClick={() => props.onAddPetiole()} style={{ float: "right", background: "none", border: 0, color: "#C9A227" }}>+ Add</button> : null}
+      {tissues.map((petiole) => row(petiole, `${petiole.timing === "veraison" ? "Veraison" : "Bloom"} petiole`))}
+      <p style={{ fontSize: 12, color: "#8A8173" }}>Petioles archive automatically at dormancy.</p>
+      <button type="button" className="fx-line" onClick={() => setOpen(!open)} style={{ width: "100%", border: "1px solid #3A3428", borderRadius: 14, padding: "10px 12px", background: "none", color: "inherit" }}>
+        <b>Archived labs</b><span>{archived.length} ›</span>
+      </button>
+      {open ? archived.map((report) => row(report, report.kind === "soil" ? "Soil lab" : `${report.timing === "veraison" ? "Veraison" : "Bloom"} petiole`)) : null}
+      {ask ? (
+        <div role="dialog" aria-label="Remove this soil test?" className="scrim is-open" onClick={() => setAsk(null)}>
+          <div className="dialog" onClick={(event) => event.stopPropagation()}>
+            <h2>Remove this {ask.kind === "soil" ? "soil" : "petiole"} test?</h2>
+            <button type="button" onClick={() => setAsk(null)}>Cancel</button>
+            <button type="button" onClick={() => { deleteReport(ask.id); setAsk(null); }}>Delete</button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+```
+
+Pass `today` into `TestsBlock` from its caller.
+
+**Archive a soil test.** Add an Archive action on a soil row (a long-press or a menu is fine; the simplest is a small "Archive" next to the x that calls `archiveReport(report.id)`). A soil test then moves into Archived labs.
+
+**Petioles archive at dormancy.** Where the stage is set to Dormant (the existing dormancy commit in `stage-bar.tsx` / `advanceOp`), after the commit succeeds, archive the live petiole reports for that varietal and season:
+
+```ts
+for (const report of reportsFor(doc.id, varietalId)) {
+  if (report.kind === "tissue" && isPlanPetiole(report) && !report.archived && report.season === season) archiveReport(report.id);
+}
+```
+
+### 3. `src/lib/field/tests-tab.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+import { labAge, ageText } from "./plan-evidence.ts";
+
+test("soil age chip and retest due at 3 years", () => {
+  assert.equal(ageText(labAge("2025-06-02", "2026-12-01")), "1 yr 6 mo");
+  assert.equal(labAge("2022-03-04", "2026-12-01").due, true);
+  assert.equal(labAge("2025-06-02", "2026-12-01").due, false);
+});
+```
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/tests-tab.test.ts
+```
+
+- Each test row has a small x that confirms "Remove this soil test?" with Cancel / Delete.  
+- Archived labs is a collapsed row with a count; it opens to the archived tests.  
+- Petioles archive on their own when dormancy is entered.  
+- A soil test can be archived.  
+- Each soil row shows an age chip, and a Retest due cue at 3 years.  
+- The lab read page is unchanged.

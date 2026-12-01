@@ -1,0 +1,82 @@
+/* Free Plan / Apply preview. Paid pages do not get these classes. */
+.sneak-card {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(848px, calc(100% - 32px));
+  bottom: calc(var(--tabbar-h, 64px) + env(safe-area-inset-bottom, 0px) + 8px);
+  box-sizing: border-box;
+  padding: 10px 16px 6px;
+  border-radius: 12px;
+  background: #121410;
+  color: #EDE4D4;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.sneak-card h2 {
+  margin: 0;
+  color: #C4A574;
+  font: 700 16px/20px var(--font-ui), system-ui, sans-serif;
+}
+.sneak-card p {
+  margin: 2px 0 6px;
+  color: #EDE4D4;
+  font: 400 14px/18px var(--font-ui), system-ui, sans-serif;
+}
+.sneak-upgrade {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: #C9A227;
+  color: #0C0E0C;
+  font: 700 15px/1 var(--font-ui), system-ui, sans-serif;
+}
+.sneak-later {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 32px;
+  margin-top: 0;
+  border: 0;
+  background: transparent;
+  color: #EDE4D4;
+  font: 600 14px/1 var(--font-ui), system-ui, sans-serif;
+}
+.tab-scroll .sp-page.has-sneak-card,
+.tab-scroll .ap-page.has-sneak-card,
+.tab-scroll .ap-page.has-sneak-card:has(.fb-card) {
+  padding-bottom: 200px;
+}
+.sp-page.is-sneak .is-locked-row {
+  pointer-events: none;
+}
+.sp-page.is-sneak .is-locked-row .hs-fill,
+.sp-page.is-sneak .is-locked-row .hs-pend,
+.sp-page.is-sneak .is-locked-row .hs-over,
+.sp-page.is-sneak .is-locked-row .hs-seg {
+  background: #2A2C28 !important;
+  box-shadow: none !important;
+}
+.sp-page.is-sneak .is-locked-row .hs-glow,
+.sp-page.is-sneak .is-locked-row .hs-blend {
+  display: none;
+}
+.sp-page.is-sneak .is-locked-row .sp-num,
+.sp-page.is-sneak .is-locked-row .sp-left {
+  color: #8a8478;
+}
+.sneak-lower {
+  pointer-events: none;
+}
+.ap-page.is-sneak .ap-primary.is-sneak-send,
+.ap-page.is-sneak .ap-primary.is-sneak-send:disabled {
+  background: #2A2C28;
+  color: #9a9488;
+  opacity: 1;
+  pointer-events: none;
+}

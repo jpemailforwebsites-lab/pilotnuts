@@ -1,0 +1,35 @@
+A typed ZIP now drives the station list. Lat/lon only fill in when there is no ZIP.
+
+```diff
+--- a/src/components/field/station-editor.tsx
++++ b/src/components/field/station-editor.tsx
+-    void listNearbyStations({
+-      data: { lat: hasLoc ? lat : null, lon: hasLoc ? lon : null, zip: zipOk ? zip.trim() : null },
+-    }).then((list) => {
++    // A typed ZIP drives the list. Lat/lon only fill in when there is no ZIP.
++    void listNearbyStations({
++      data: {
++        lat: zipOk ? null : (hasLoc ? lat : null),
++        lon: zipOk ? null : (hasLoc ? lon : null),
++        zip: zipOk ? zip.trim() : null,
++      },
++    }).then((list) => {
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/station-zip-refresh.test.ts
+@@ station list refreshes from the typed ZIP, not a stale lat/lon
+```
+
+Typing 98801 refreshes the list to the stations nearest Wenatchee. With no ZIP, the list still uses the field's lat/lon. Station stays first; ZIP is the fallback.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `station-zip-refresh.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

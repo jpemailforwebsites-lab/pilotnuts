@@ -1,0 +1,139 @@
+Signed-out users have no user id, so the unlock was never written. It now stores a device flag and restores it for both signed-out and signed-in.
+
+```diff
+--- a/src/lib/insight/unlock.ts
++++ b/src/lib/insight/unlock.ts
+-const KEY = (userId: string) => `fv.insight.unlocked.${userId}`;
+-
+-export function readInsightUnlocked(userId: string | undefined | null): boolean {
+-  if (!userId || typeof localStorage === "undefined") return false;
+-  try {
+-    return localStorage.getItem(KEY(userId)) === "1";
+-  } catch {
+-    return false;
+-  }
+-}
+-
+-export function writeInsightUnlocked(userId: string | undefined | null, unlocked: boolean): void {
+-  if (!userId || typeof localStorage === "undefined") return;
+-  try {
+-    if (unlocked) localStorage.setItem(KEY(userId), "1");
+-    else localStorage.removeItem(KEY(userId));
+-  } catch {
+-    /* ignore quota / private mode */
+-  }
+-}
++const DEVICE_KEY = "fv.insight.unlocked";
++const userKey = (userId: string) => `fv.insight.unlocked.${userId}`;
++
++export function readInsightUnlocked(userId: string | undefined | null): boolean {
++  if (typeof localStorage === "undefined") return false;
++  try {
++    if (localStorage.getItem(DEVICE_KEY) === "1") return true;
++    if (userId && localStorage.getItem(userKey(userId)) === "1") return true;
++    return false;
++  } catch {
++    return false;
++  }
++}
++
++export function writeInsightUnlocked(userId: string | undefined | null, unlocked: boolean): void {
++  if (typeof localStorage === "undefined") return;
++  try {
++    if (unlocked) {
++      localStorage.setItem(DEVICE_KEY, "1");
++      if (userId) localStorage.setItem(userKey(userId), "1");
++    } else {
++      localStorage.removeItem(DEVICE_KEY);
++      if (userId) localStorage.removeItem(userKey(userId));
++    }
++  } catch {
++    /* ignore quota / private mode */
++  }
++}
+```
+
+```diff
+--- a/src/lib/field/insight-persist-nav-qf49.ts
++++ b/src/lib/field/insight-persist-nav-qf49.ts
+- * Signed-out (no userId) never restores from storage (D10).
+  */
+ export function nextInsightUnlocked(input: InsightInputs): boolean {
+   if (input.loading) return input.stored;
+   if (input.paidFlag === true) return true;
+-  if (input.userId && input.stored) return true;
++  if (input.stored) return true;
+   return false;
+ }
+```
+
+```diff
+--- a/src/components/field/field-app.tsx
++++ b/src/components/field/field-app.tsx
+   useEffect(() => {
+     if (farmPaid === true) {
+       setInsightUnlocked(true);
+       return;
+     }
+-    setInsightUnlockedState(
+-      nextInsightUnlocked({
+-        userId,
+-        paidFlag: farmPaid,
+-        loading: insightLoading,
+-        stored: readInsightUnlocked(userId),
+-      }),
+-    );
++    const stored = readInsightUnlocked(userId);
++    if (stored) {
++      setInsightUnlockedState(true);
++      return;
++    }
++    setInsightUnlockedState(
++      nextInsightUnlocked({
++        userId,
++        paidFlag: farmPaid,
++        loading: insightLoading,
++        stored,
++      }),
++    );
+   }, [userId, farmPaid, insightLoading]);
+```
+
+```diff
+--- a/src/lib/insight/unlock.test.ts
++++ b/src/lib/insight/unlock.test.ts
+-test("insight unlock ignores missing userId", () => {
+-  assert.equal(readInsightUnlocked(null), false);
+-  assert.equal(readInsightUnlocked(undefined), false);
+-  writeInsightUnlocked(null, true);
+-  assert.equal(readInsightUnlocked("any"), false);
+-});
++test("insight unlock persists for signed-out (no userId)", () => {
++  assert.equal(readInsightUnlocked(null), false);
++  writeInsightUnlocked(null, true);
++  assert.equal(readInsightUnlocked(null), true);
++  assert.equal(readInsightUnlocked(undefined), true);
++  writeInsightUnlocked(null, false);
++  assert.equal(readInsightUnlocked(null), false);
++});
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/insight/unlock-reload.test.ts
+@@ signed-out insight unlock survives a reload
+@@ signed-in insight unlock survives a reload
+@@ field-app restores the stored tick without a user id
+```
+
+Once ticked, the unlock stays on after reload for signed-out and signed-in users. Unticking clears it. The Home checkbox, Plan, and Apply all read the same flag.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, unchanged. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass, +3 in `unlock-reload.test.ts`; `unlock.test.ts` updated for signed-out |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

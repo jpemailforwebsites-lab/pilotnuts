@@ -1,0 +1,85 @@
+**Build order — STEP 1 fix**  
+Keep decimal commas correct (`5,2` → `5.2`, `6,28` → `6.28`, `1,200` → `1200`) **and** still extract a number from mixed tokens so Agvise depth and Agro-One tissue keep reading.  
+Touch only the two files below.
+
+### 1. `src/lib/field/lab-read.ts`
+
+Replace the current `numberIn` with this hybrid.  
+Pure whole-token numbers use the exact same logic as `numberOf`.  
+If that fails, normalize decimal commas in the whole token and extract the first number (the old search behavior that Agvise / Agro-One rely on).
+
+```ts
+export function numberIn(text: string): string {
+  const raw = text.replace(/\s/g, "");
+  // Pure whole-token path — identical decision to numberOf
+  const signMatch = raw.match(/^([<>])?(.*)$/);
+  const sign = signMatch?.[1] ?? "";
+  let body = signMatch?.[2] ?? raw;
+  if (/^\d+,\d{1,2}$/.test(body) && !body.includes(".")) body = body.replace(",", ".");
+  else body = body.replace(/,/g, "");
+  let match = body.match(/^(\d+(?:\.\d+)?|\.\d+)$/);
+  if (match) {
+    const digits = match[1]!.startsWith(".") ? `0${match[1]}` : match[1]!;
+    return `${sign}${digits}`;
+  }
+  // Fallback: decimal commas → dots, strip remaining commas, extract first number
+  const normalized = raw.replace(/(\d),(\d{1,2})(?!\d)/g, "$1.$2").replace(/,/g, "");
+  match = normalized.match(/([<>])?(\d+(?:\.\d+)?|\.\d+)/);
+  if (!match) return "";
+  const digits = match[2]!.startsWith(".") ? `0${match[2]}` : match[2]!;
+  return (match[1] ?? "") + digits;
+}
+```
+
+### 2. `src/lib/field/lab-read.test.ts`
+
+Make sure `numberIn` is imported.  
+Replace or extend the existing numberIn test with this one (covers pure decimal commas **and** the mixed tokens that were dropping):
+
+```ts
+test("numberIn treats decimal commas like numberOf and still extracts from mixed tokens", () => {
+  // pure — same as numberOf
+  assert.equal(numberIn("5,2"), "5.2");
+  assert.equal(numberIn("6,28"), "6.28");
+  assert.equal(numberIn("94,6"), "94.6");
+  assert.equal(numberIn("1,200"), "1200");
+  assert.equal(numberIn("1,200.5"), "1200.5");
+  assert.equal(numberIn("7.8"), "7.8");
+  assert.equal(numberIn(".51"), "0.51");
+  assert.equal(numberIn("<5,2"), "<5.2");
+  assert.equal(numberIn("<0.1"), "<0.1");
+  assert.equal(numberIn("  5,2  "), "5.2");
+
+  // mixed tokens that Agvise depth and Agro-One tissue need
+  assert.equal(numberIn("17 lb/acre"), "17");
+  assert.equal(numberIn("5,2 ppm"), "5.2");
+  assert.equal(numberIn("6,28mg/kg"), "6.28");
+  assert.equal(numberIn("1,200 lb/ac"), "1200");
+  assert.equal(numberIn("0.75%"), "0.75");
+  assert.equal(numberIn(".75%"), "0.75");
+  assert.equal(numberIn("N 0.75%"), "0.75");
+  assert.equal(numberIn("value 8.3"), "8.3");
+  assert.equal(numberIn("<.5"), "<0.5");
+
+  // junk
+  assert.equal(numberIn(""), "");
+  assert.equal(numberIn("ppm"), "");
+  assert.equal(numberIn("low"), "");
+});
+```
+
+### 3. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- The new numberIn test must pass.  
+- The existing “decimal commas are read as decimals…” test must still pass.  
+- The three Agvise depth tests and the two Agro-One tissue tests must pass again.  
+- Ward reads must still pass.  
+
+No other functions, thresholds, or files are changed.

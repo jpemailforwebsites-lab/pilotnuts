@@ -1,0 +1,151 @@
+**Build order — Stock tab matches the approved mocks**
+
+Apply on top of the current code (after Chips 2). One change. No publish.  
+Reuse the app's existing styles. Do not add the Sample tag. Keep Delete working as it is. Names and numbers in the mocks are sample data.
+
+### 1. `src/components/stock/StockCabinets.tsx`
+
+**Empty home.** When there are no products and no open cabinet, render this instead of the grid:
+
+```tsx
+{rows.length === 0 && !open ? (
+  <div className="cab-empty-home">
+    <span className="cab-empty-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="36" height="36"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+    </span>
+    <h2>Start your stock</h2>
+    <p>Track products on hand, organize them into cabinets, and keep usage logs.</p>
+    <button type="button" className="cab-receive" onClick={props.onReceive}>+ Receive a product</button>
+  </div>
+) : null}
+```
+
+**Home grid.** Unsorted and the cabinets share one even 2-column grid. Nothing is cut off. + Cabinet sits under the grid, full width.
+
+```tsx
+<div className="cab-grid">
+  <button type="button" className="cab-card" onClick={() => setOpenId("unsorted")}>
+    <b>Unsorted</b>
+    <span className="cab-count">{unsorted.length} new</span>
+    <small>Sort into a cabinet</small>
+  </button>
+  {visibleCabinets.map((cabinet) => {
+    const members = rows.filter((row) => where(row) === cabinet.id);
+    return (
+      <button key={cabinet.id} type="button" className="cab-card" onClick={() => setOpenId(cabinet.id)}>
+        <b>{cabinet.name}</b>
+        <span className="cab-count">{countItems(members.length)}</span>
+      </button>
+    );
+  })}
+</div>
+<button type="button" className="cab-add" onClick={() => setCreating(true)}>+ Cabinet</button>
+```
+
+In `stock-cabinets.css`, make the grid even:
+
+```css
+.cab-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cab-card { min-width: 0; overflow: hidden; }
+.cab-card b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+```
+
+**Cabinet list.** Full title. Each row shows the name, lot count, qty, a Low tag when low, and Move. An empty cabinet shows the friendly card and no Move button.
+
+```tsx
+{open && !needle ? (
+  inside.length === 0 ? (
+    <div className="cab-empty-card">
+      <h2>{open.name} is empty</h2>
+      <p>No products in this cabinet yet. Receive new stock or move items from Unsorted.</p>
+    </div>
+  ) : (
+    inside.map((row) => (
+      <div key={row.productId} className="cab-product">
+        <button type="button" onClick={() => props.onOpenProduct(row)} style={{ flex: 1, textAlign: "left", background: "none", border: 0, color: "inherit", padding: 0 }}>
+          <b>{row.name}</b>
+          {row.low ? <span className="cab-low">Low</span> : null}
+          <small>{row.lots.length} lot{row.lots.length === 1 ? "" : "s"}</small>
+        </button>
+        <em>{formatAmount(row.raw, row.unit)}</em>
+        <button type="button" onClick={() => setMoving([row.productId])}>Move ›</button>
+      </div>
+    ))
+  )
+) : null}
+```
+
+### 2. `src/components/stock/ProductLotsSheet.tsx`
+
+**N, P, K chips always shown.** Replace the analysis-only chip row with one that always shows N, P, and K, then the rest:
+
+```tsx
+<div style={{ display: "flex", gap: 6, margin: "12px 0", flexWrap: "wrap", alignItems: "center" }}>
+  {(["N", "P", "K"] as const).map((element) => {
+    const found = item.analysis?.find((a) => a.element === element);
+    return (
+      <span key={element} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 12, background: "#1a1f1a", color: "#9caf88", display: "inline-flex", gap: 4, alignItems: "center" }}>
+        <ElementMark nutrient={element} />
+        {found ? `${found.pct}%` : "0%"}
+      </span>
+    );
+  })}
+  <span style={{ fontSize: 12, padding: "4px 10px", borderRadius: 12, background: "#1a3a3a", color: "#5ec8c8" }}>Guaranteed analysis</span>
+</div>
+```
+
+**History to 2 decimals.** Where a used amount is rendered, round it:
+
+```tsx
+{send.amountLabel !== "—" ? <b style={{ display: "block" }}>{Number(send.amountLabel).toFixed ? Number(send.amountLabel).toFixed(2) : send.amountLabel}</b> : null}
+```
+
+If `amountLabel` is already a formatted string, round the numeric part before it is built, to 2 decimals.
+
+**Actions.** Apply this is the full-width gold button. Adjust qty, Move, and Edit sit under it. Delete product stays where it is and still calls `onDelete`.
+
+```tsx
+<div className="item-foot">
+  <button type="button" className="is-apply" onClick={onApply}>Apply this</button>
+  <button type="button" onClick={() => setEditing(true)}>Adjust qty</button>
+  <button type="button" onClick={() => { onMove?.(); onClose(); }}>Move</button>
+  <button type="button" onClick={() => setEditing(true)}>Edit</button>
+</div>
+```
+
+### 3. `src/lib/field/stock-ui.test.ts`
+
+New test:
+
+```ts
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+test("Stock home matches the approved mocks", () => {
+  const home = readFileSync(new URL("../../components/stock/StockCabinets.tsx", import.meta.url), "utf8");
+  const sheet = readFileSync(new URL("../../components/stock/ProductLotsSheet.tsx", import.meta.url), "utf8");
+  assert.match(home, /Start your stock/);
+  assert.match(home, /\+ Receive a product/);
+  assert.match(home, /is empty/);
+  assert.match(home, /grid-template-columns: 1fr 1fr/);
+  assert.doesNotMatch(home, /Sample/);
+  assert.match(sheet, /\["N", "P", "K"\]/);
+  assert.match(sheet, /Apply this/);
+  assert.match(sheet, /Adjust qty/);
+  assert.match(sheet, /Delete product/);
+});
+```
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/stock-ui.test.ts
+node --test src/lib/field/stock.test.ts
+```
+
+- Empty Stock shows the box, "Start your stock", the one line, and + Receive a product.  
+- Home is an even 2-column grid of Unsorted and cabinets, nothing cut off, with + Cabinet.  
+- A cabinet list shows full titles, qty, Low, and Move; an empty cabinet shows the friendly card and no Move.  
+- The product sheet shows N, P, K chips, history to 2 decimals, the Covers line with its bar, and Apply this / Adjust qty / Move / Edit / Delete product.  
+- Delete still works as it does now. No Sample tag. Nothing else changes.

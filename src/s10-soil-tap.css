@@ -1,0 +1,24 @@
+/* S10 SOIL-TAP-44 (build 12). Tap size only. No text, color, font, logic, rule data or calculation changes.
+   One rule for the three short buttons on live: .scope-chip (36px tall), .sl-tabs button (40px) and
+   .dt-add-pill (36px, from restore-data-shared.css). A see-through hit area (::before) grows each tap
+   target to 44px tall, centered on the button. The drawn pill, its size and the layout do not change.
+   Width stays the button's own width.
+   top/bottom = min(0px, 50% - 22px): for a button shorter than 44 this reaches out by
+   (44 - height) / 2 on each side; for a button 44 or taller it is 0, so nothing grows
+   (for example .vn-chips.is-pick .scope-chip, which is already 44).
+   position: relative is the only property added to the restored rules' elements; no live rule sets
+   position or ::before on them. */
+.scope-chip,
+.sl-tabs button,
+.dt-add-pill { position: relative; }
+
+.scope-chip::before,
+.sl-tabs button::before,
+.dt-add-pill::before {
+  content: "";
+  position: absolute;
+  top: min(0px, calc(50% - 22px));
+  bottom: min(0px, calc(50% - 22px));
+  left: 0;
+  right: 0;
+}

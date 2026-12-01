@@ -1,0 +1,311 @@
+```diff
+--- a/src/lib/field/lab-read.ts
++++ b/src/lib/field/lab-read.ts
+@@ -29,8 +29,13 @@
+   rangeText?: string;
+ };
+ 
++export type LabLayer = {
++  depth: string;
++  fields: LabDraft[];
++};
++
+ export type LabRead = {
+-  samples: { label: string; fields: LabDraft[]; date?: string }[];
++  samples: { label: string; fields: LabDraft[]; layers?: LabLayer[]; date?: string }[];
+   labName?: string;
+   reportDate?: string;
+   stage?: string;
+@@ -39,7 +44,7 @@
+ };
+ 
+-const READER_VERSION = "2026-11-29-agvise-depth";
++const READER_VERSION = "2026-11-29-depth-layers";
+ 
+ type Canon = { field: string; nutrient: string };
+ 
+@@ -276,6 +281,40 @@
+  * (Olsen P and P) also keep only the first, so a sample never lists Phosphorus twice.
+  * Force soil nitrate patterns to Nitrate-N. Depth nitrate stays its own field.
+  */
++function fieldsFromNutrients(nutrients: unknown[], kind: LabKind): LabDraft[] {
++  const fields: LabDraft[] = [];
++  const seenField = new Set<string>();
++  const seenNutrient = new Set<string>();
++  for (const raw of nutrients) {
++    const row = asRecord(raw);
++    if (!row) continue;
++    const rawField = textOf(row.field, 80);
++    let canon = canonOf(kind, rawField);
++    if (kind === "soil" && /nitrate|no3/i.test(rawField) && !/depth/i.test(rawField)) {
++      canon = catalog(kind).find((entry) => entry.field === "Nitrate-N") ?? { field: "Nitrate-N", nutrient: "N" };
++    }
++    const value = numberOf(row.value) || (canon ? excessLimeRating(canon.field, row.value) : "");
++    if (!canon || !value) continue;
++    const fieldKey = canon.field.toLowerCase();
++    if (seenField.has(fieldKey)) continue;
++    if (ONCE.has(canon.nutrient) && seenNutrient.has(canon.nutrient)) continue;
++    seenField.add(fieldKey);
++    seenNutrient.add(canon.nutrient);
++    const unit = cleanUnit(row.unit);
++    if (kind === "tissue" && isAcreUnit(unit)) continue;
++    const rangeText = printedRangeText(row.rangeText ?? row.range ?? row.sufficiency);
++    fields.push({
++      field: canon.field,
++      nutrient: canon.nutrient,
++      value,
++      unit,
++      method: textOf(row.method, 40),
++      ...(rangeText ? { rangeText } : {}),
++    });
++  }
++  return fields;
++}
++
+ export function normalizeLabRead(input: unknown, kind: LabKind): LabRead {
+   const root = asRecord(input);
+   const list = Array.isArray(root?.samples) ? root.samples : [];
+@@ -284,38 +323,24 @@
+     const sample = asRecord(item);
+     if (!sample) continue;
+     const nutrients = Array.isArray(sample.nutrients) ? sample.nutrients : [];
+-    const fields: LabDraft[] = [];
+-    const seenField = new Set<string>();
+-    const seenNutrient = new Set<string>();
+-    for (const raw of nutrients) {
+-      const row = asRecord(raw);
+-      if (!row) continue;
+-      const rawField = textOf(row.field, 80);
+-      let canon = canonOf(kind, rawField);
+-      if (kind === "soil" && /nitrate|no3/i.test(rawField) && !/depth/i.test(rawField)) {
+-        canon = catalog(kind).find((entry) => entry.field === "Nitrate-N") ?? { field: "Nitrate-N", nutrient: "N" };
+-      }
+-      const value = numberOf(row.value) || (canon ? excessLimeRating(canon.field, row.value) : "");
+-      if (!canon || !value) continue;
+-      const fieldKey = canon.field.toLowerCase();
+-      if (seenField.has(fieldKey)) continue;
+-      if (ONCE.has(canon.nutrient) && seenNutrient.has(canon.nutrient)) continue;
+-      seenField.add(fieldKey);
+-      seenNutrient.add(canon.nutrient);
+-      const unit = cleanUnit(row.unit);
+-      if (kind === "tissue" && isAcreUnit(unit)) continue;
+-      const rangeText = printedRangeText(row.rangeText ?? row.range ?? row.sufficiency);
+-      fields.push({
+-        field: canon.field,
+-        nutrient: canon.nutrient,
+-        value,
+-        unit,
+-        method: textOf(row.method, 40),
+-        ...(rangeText ? { rangeText } : {}),
+-      });
+-    }
++    const fields = fieldsFromNutrients(nutrients, kind);
++    const rawLayers = Array.isArray(sample.layers) ? sample.layers : [];
++    const layers: LabLayer[] = rawLayers.flatMap((rawLayer) => {
++      const layer = asRecord(rawLayer);
++      if (!layer) return [];
++      const depth = textOf(layer.depth, 40);
++      const layerNutrients = Array.isArray(layer.nutrients) ? layer.nutrients : [];
++      const layerFields = fieldsFromNutrients(layerNutrients, kind);
++      if (!depth || !layerFields.length) return [];
++      return [{ depth, fields: layerFields }];
++    });
+     const sampleDate = textOf(sample.date, 40);
+-    samples.push({ label: textOf(sample.label, 200), fields, ...(sampleDate ? { date: sampleDate } : {}) });
++    samples.push({
++      label: textOf(sample.label, 200),
++      fields,
++      ...(layers.length ? { layers } : {}),
++      ...(sampleDate ? { date: sampleDate } : {}),
++    });
+   }
+   const labName = textOf(root?.labName, 80);
+   const reportDate = textOf(root?.reportDate, 40);
+@@ -418,9 +443,16 @@
+       } else shared.push(entry);
+     }
+     if (byDepth.size) {
+-      for (const [depth, list] of byDepth) {
+-        samples.push({ label: depth, nutrients: [...shared, ...list] });
+-      }
++      // Depth report: one sample with layers. Shared (no-depth) values go only to 0-6".
++      // Never copy 0-6" or shared values into deeper layers.
++      const topDepth = "0-6\"";
++      const topList = [...(byDepth.get(topDepth) ?? []), ...shared];
++      const layers = Array.from(byDepth.entries()).map(([depth, list]) => ({
++        depth,
++        nutrients: depth === topDepth ? topList : list,
++      }));
++      if (topList.length || layers.length) {
++        samples.push({ label: "", nutrients: topList, layers });
++      }
+     } else if (shared.length) {
+       samples.push({ label: "", nutrients: shared });
+     }
+@@ -528,8 +560,18 @@
+     if (!list.some((row) => row.field === "pH")) list.push({ field: "pH", value: numberIn(phValue.str), unit: "", method: "" });
+     byDepth.set(depth, list);
+   }
+-  const samples: { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] = [];
+-  for (const [depth, list] of byDepth) samples.push({ label: depth, nutrients: [...shared, ...list] });
++  // Depth report: one sample with layers. Shared (no-depth) and 0-6" values stay on the 0-6" layer only.
++  // Never copy 0-6" values into deeper layers. 0-24" nitrate is kept as printed (not used for vine N).
++  const topDepth = "0-6\"";
++  const topNutrients = [...(byDepth.get(topDepth) ?? []), ...shared];
++  const layers = Array.from(byDepth.entries()).map(([depth, list]) => ({
++    depth,
++    nutrients: depth === topDepth ? topNutrients : list,
++  }));
++  const samples: { label: string; nutrients: { field: string; value: string; unit: string; method: string }[]; layers?: { depth: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] }[] = [];
++  if (topNutrients.length || layers.length) {
++    samples.push({ label: "", nutrients: topNutrients, layers });
++  }
+   return samples;
+ }
+```
+
+```diff
+--- a/src/lib/field/lab-read.server.ts
++++ b/src/lib/field/lab-read.server.ts
+@@ -7,7 +7,7 @@
+ import { combineLabReads, labFieldNames, normalizeLabRead, pageImages, parsePositionedLab, parseSoilTables, readIsSparse, type LabKind, type LabRead } from "./lab-read.ts";
+ 
+ const TEXT_MODEL = "grok-4-1-fast-non-reasoning";
+-const READER_VERSION = "2026-11-29-agvise-depth";
++const READER_VERSION = "2026-11-29-depth-layers";
+ const VISION_MODEL = "grok-4.3";
+ const MAX_OUT = 16000;
+ const MISSING_KEY = "The lab reader is not available. GROK_API_KEY is not set on the server.";
+```
+
+```diff
+--- a/src/lib/field/soil-real-pdf.test.ts
++++ b/src/lib/field/soil-real-pdf.test.ts
+@@ -62,16 +62,42 @@
+ });
+ 
+-test("Agvise real PDF: nitrate depths, pH per depth, salts not on Ca, buffer blank", async () => {
++test("Agvise real PDF: one sample with depth layers, 0-6 has all, deeper only own, no copy", async () => {
+   const items = await itemsOf(new URL("./fixtures/agvise-k17-g1.pdf", import.meta.url));
+   const read = parsePositionedLab(items, "soil");
+   assert.ok(read);
+-  const top = read!.samples.find((s) => s.label.startsWith("0-6"))!;
+-  const deep = read!.samples.find((s) => s.label.startsWith("6-24"))!;
+-  const val = (sample: typeof top, field: string) => sample.fields.find((f) => f.field === field)?.value;
+-  assert.equal(val(top, "Nitrate-N"), "17");
+-  assert.equal(val(deep, "Nitrate-N"), "12");
+-  assert.equal(val(top, "pH"), "8.3");
+-  assert.equal(val(deep, "pH"), "8.6");
+-  assert.equal(val(top, "Soluble salts"), "0.41");
+-  assert.equal(val(deep, "Soluble salts"), "0.36");
+-  assert.equal(val(top, "Ca"), undefined);
+-  assert.equal(val(deep, "Ca"), undefined);
+-  for (const sample of read!.samples) assert.equal(sample.fields.find((f) => f.field === "Buffer pH"), undefined);
++  assert.equal(read!.samples.length, 1, "depth report is one sample");
++  const sample = read!.samples[0]!;
++  assert.ok(sample.layers && sample.layers.length >= 3, "has depth layers");
++  const layer = (depth: string) => sample.layers!.find((l) => l.depth.startsWith(depth));
++  const top = layer("0-6")!;
++  const mid = layer("6-24")!;
++  const full = layer("0-24")!;
++  assert.ok(top && mid && full);
++  const val = (fields: typeof top.fields, field: string) => fields.find((f) => f.field === field)?.value;
++  // 0-6": all nutrients
++  assert.equal(val(top.fields, "Nitrate-N"), "17");
++  assert.equal(val(top.fields, "pH"), "8.3");
++  assert.equal(val(top.fields, "Soluble salts"), "0.41");
++  assert.equal(val(top.fields, "S"), "34");
++  assert.ok(val(top.fields, "P") || val(top.fields, "Olsen P"));
++  assert.equal(val(top.fields, "K"), "247");
++  assert.equal(val(top.fields, "OM"), "4.5");
++  assert.equal(val(top.fields, "B"), "1.9");
++  assert.equal(val(top.fields, "Zn"), "0.49");
++  // 6-24": only its own: nitrate 12, S 204, salts 0.36, pH 8.6. Never copied 0-6 values.
++  assert.equal(val(mid.fields, "Nitrate-N"), "12");
++  assert.equal(val(mid.fields, "S"), "204");
++  assert.equal(val(mid.fields, "Soluble salts"), "0.36");
++  assert.equal(val(mid.fields, "pH"), "8.6");
++  assert.equal(val(mid.fields, "P"), undefined);
++  assert.equal(val(mid.fields, "K"), undefined);
++  assert.equal(val(mid.fields, "OM"), undefined);
++  assert.equal(val(mid.fields, "CEC"), undefined);
++  assert.equal(val(mid.fields, "B"), undefined);
++  assert.equal(val(mid.fields, "Zn"), undefined);
++  // 0-24": nitrate 29, Cl 52, kept exactly as printed. Never used for vine N.
++  assert.equal(val(full.fields, "Nitrate-N"), "29");
++  assert.equal(val(full.fields, "Cl"), "52");
++  assert.equal(val(full.fields, "P"), undefined);
++  assert.equal(val(full.fields, "K"), undefined);
++  for (const layer of sample.layers!) {
++    assert.equal(layer.fields.find((f) => f.field === "Buffer pH"), undefined);
++  }
++  assert.equal(sample.fields.find((f) => f.field === "Ca"), undefined);
+ });
+```
+
+```diff
+--- a/src/lib/field/soil-table-parse.test.ts
++++ b/src/lib/field/soil-table-parse.test.ts
+@@ -52,16 +52,28 @@
+ });
+ 
+-test("Agvise: each depth keeps its own value, buffer pH stays blank", () => {
++test("Agvise: one sample with layers, deeper do not get 0-6 values, buffer blank", () => {
+   const read = parseSoilTables(AGVISE, "soil");
+   assert.ok(read);
+-  const top = read!.samples.find((s) => s.label.startsWith("0-6"))!;
+-  const deep = read!.samples.find((s) => s.label.startsWith("6-24"))!;
+-  assert.equal(top.fields.find((f) => f.field === "Nitrate-N")?.value, "17");
+-  assert.equal(deep.fields.find((f) => f.field === "Nitrate-N")?.value, "12");
+-  assert.equal(top.fields.find((f) => f.field === "pH")?.value, "8.3");
+-  assert.equal(deep.fields.find((f) => f.field === "pH")?.value, "8.6");
+-  for (const sample of read!.samples) {
+-    assert.equal(sample.fields.find((f) => f.field === "Buffer pH"), undefined);
++  assert.equal(read!.samples.length, 1);
++  const sample = read!.samples[0]!;
++  assert.ok(sample.layers);
++  const layer = (d: string) => sample.layers!.find((l) => l.depth.startsWith(d));
++  const top = layer("0-6")!;
++  const deep = layer("6-24")!;
++  const full = layer("0-24")!;
++  assert.ok(top && deep && full);
++  assert.equal(top.fields.find((f) => f.field === "Nitrate-N")?.value, "17");
++  assert.equal(deep.fields.find((f) => f.field === "Nitrate-N")?.value, "12");
++  assert.equal(top.fields.find((f) => f.field === "pH")?.value, "8.3");
++  assert.equal(deep.fields.find((f) => f.field === "pH")?.value, "8.6");
++  assert.equal(full.fields.find((f) => f.field === "Nitrate-N")?.value, "29");
++  assert.equal(full.fields.find((f) => f.field === "Cl")?.value, "52");
++  // Never copy 0-6 values into deeper layers
++  assert.equal(deep.fields.find((f) => f.field === "P"), undefined);
++  assert.equal(deep.fields.find((f) => f.field === "K"), undefined);
++  assert.equal(deep.fields.find((f) => f.field === "OM"), undefined);
++  for (const l of sample.layers!) {
++    assert.equal(l.fields.find((f) => f.field === "Buffer pH"), undefined);
+   }
+ });
+```
+
+```diff
+--- a/src/lib/field/lab-read.test.ts
++++ b/src/lib/field/lab-read.test.ts
+@@ -189,7 +189,7 @@
+   assert.match(server, /temperature: 0/);
+   assert.match(server, /AbortController/);
+   assert.match(server, /60000/);
+-  assert.match(server, /2026-11-29-agvise-depth/);
++  assert.match(server, /2026-11-29-depth-layers/);
+   assert.match(server, /16000/);
+   assert.match(server, /Never invent or assume a stage/);
+   assert.match(server, /exactly 'Nitrate-N'/);
+@@ -275,8 +275,8 @@
+ test("the reader cache key includes the version so an old read is not reused", () => {
+   const client = readFileSync(new URL("./lab-read.ts", import.meta.url), "utf8");
+   const server = readFileSync(new URL("./lab-read.server.ts", import.meta.url), "utf8");
+-  assert.match(client, /2026-11-29-agvise-depth/);
+-  assert.match(server, /2026-11-29-agvise-depth/);
++  assert.match(client, /2026-11-29-depth-layers/);
++  assert.match(server, /2026-11-29-depth-layers/);
+   assert.match(client, /\$\{READER_VERSION\}:\$\{kind\}:\$\{hash\}/);
+   assert.doesNotMatch(client, /return `\$\{kind\}:\$\{hash\}`/);
+   assert.doesNotMatch(server, /RESULT_CACHE\.get\(`\$\{kind\}:\$\{hash\}`\)/);
+```

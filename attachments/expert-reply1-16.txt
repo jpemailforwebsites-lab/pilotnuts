@@ -1,0 +1,36 @@
+Done is enabled when the name is valid, and the row numbers sit a few pixels further left so they clear the first vine.
+
+```diff
+--- a/src/components/field/book-pages.tsx
++++ b/src/components/field/book-pages.tsx
+-action={<button type="button" className="fs-done" disabled={!editor || !name.trim()} onClick={save}>Done</button>}
++action={<button type="button" className="fs-done" disabled={!name.trim()} onClick={save}>Done</button>}
+```
+
+```diff
+--- a/src/components/field/map-canvas.tsx
++++ b/src/components/field/map-canvas.tsx
+-if (numbered && !rowPillAt.has(r) && !yHit(view, size, field, 24, y)) text(String(r), 24, y);
++if (numbered && !rowPillAt.has(r) && !yHit(view, size, field, 24, y)) text(String(r), 16, y);
+-pill(18, y, String(n), ...)
++pill(10, y, String(n), ...)
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/field-setup-done.test.ts
+@@ Done is enabled when the setup name is valid
+@@ row numbers have a gap from the first vine
+```
+
+Done saves and closes when the name is filled in. The row numbers sit 8px further left, clear of the first vine, and the map otherwise feels the same.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +2 in `field-setup-done.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

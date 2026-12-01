@@ -1,0 +1,79 @@
+
+> preview
+> node scripts/with-app-env.mjs vite preview
+
+
+ ╭────────── [Build Info] ─────────────╮
+ │                                     │
+ │  - Build Directory: .vercel/output  │
+ │  - Date: 11/29/2026, 10:08:44 AM    │
+ │  - Nitro Version: 3.0.260610-beta   │
+ │  - Nitro Preset: vercel             │
+ │                                     │
+ ╰─────────────────────────────────────╯
+
+  ➜  Local:   http://127.0.0.1:8081/
+Error: Server function info not found for eyJmaWxlIjoiL3NyYy9saWIvZmllbGQvZGV2aWNlLXN5bmMudHM_dHNzLXNlcnZlcmZuLXNwbGl0IiwiZXhwb3J0Ijoic2F2ZURldmljZVNuYXBzaG90X2NyZWF0ZVNlcnZlckZuX2hhbmRsZXIifQ
+    at getServerFnById (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:272:27)
+    ... 7 lines matching cause stack trace ...
+    at file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:757:61 {
+  cause: Error: Server function info not found for eyJmaWxlIjoiL3NyYy9saWIvZmllbGQvZGV2aWNlLXN5bmMudHM_dHNzLXNlcnZlcmZuLXNwbGl0IiwiZXhwb3J0Ijoic2F2ZURldmljZVNuYXBzaG90X2NyZWF0ZVNlcnZlckZuX2hhbmRsZXIifQ
+      at getServerFnById (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:272:27)
+      at handleServerAction (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:829:23)
+      at file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1950:14
+      at AsyncLocalStorage.run (node:internal/async_local_storage/async_hooks:91:14)
+      at runWithStartContext (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:297:22)
+      at terminal (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1947:33)
+      at runNext (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1793:20)
+      at Object.next (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1775:18)
+      at file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:757:61,
+  status: 500,
+  statusText: undefined,
+  headers: undefined,
+  data: undefined,
+  body: undefined,
+  unhandled: true
+}
+Error: Server function info not found for eyJmaWxlIjoiL3NyYy9saWIvc3RvY2svc3RvY2stc3luYy50cz90c3Mtc2VydmVyZm4tc3BsaXQiLCJleHBvcnQiOiJzeW5jU3RvY2tfY3JlYXRlU2VydmVyRm5faGFuZGxlciJ9
+    at getServerFnById (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:272:27)
+    ... 7 lines matching cause stack trace ...
+    at file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:757:61 {
+  cause: Error: Server function info not found for eyJmaWxlIjoiL3NyYy9saWIvc3RvY2svc3RvY2stc3luYy50cz90c3Mtc2VydmVyZm4tc3BsaXQiLCJleHBvcnQiOiJzeW5jU3RvY2tfY3JlYXRlU2VydmVyRm5faGFuZGxlciJ9
+      at getServerFnById (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:272:27)
+      at handleServerAction (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:829:23)
+      at file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1950:14
+      at AsyncLocalStorage.run (node:internal/async_local_storage/async_hooks:91:14)
+      at runWithStartContext (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:297:22)
+      at terminal (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1947:33)
+      at runNext (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1793:20)
+      at Object.next (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1775:18)
+      at file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:757:61,
+  status: 500,
+  statusText: undefined,
+  headers: undefined,
+  data: undefined,
+  body: undefined,
+  unhandled: true
+}
+Error: Server function info not found for eyJmaWxlIjoiL3NyYy9saWIvZmllbGQvc2VuZC1zeW5jLnRzP3Rzcy1zZXJ2ZXJmbi1zcGxpdCIsImV4cG9ydCI6InN5bmNTZW5kc19jcmVhdGVTZXJ2ZXJGbl9oYW5kbGVyIn0
+    at getServerFnById (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:272:27)
+    ... 7 lines matching cause stack trace ...
+    at file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:757:61 {
+  cause: Error: Server function info not found for eyJmaWxlIjoiL3NyYy9saWIvZmllbGQvc2VuZC1zeW5jLnRzP3Rzcy1zZXJ2ZXJmbi1zcGxpdCIsImV4cG9ydCI6InN5bmNTZW5kc19jcmVhdGVTZXJ2ZXJGbl9oYW5kbGVyIn0
+      at getServerFnById (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:272:27)
+      at handleServerAction (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:829:23)
+      at file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1950:14
+      at AsyncLocalStorage.run (node:internal/async_local_storage/async_hooks:91:14)
+      at runWithStartContext (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:297:22)
+      at terminal (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1947:33)
+      at runNext (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1793:20)
+      at Object.next (file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:1775:18)
+      at file:///workspace/.vercel/output/functions/__server.func/_ssr/ssr.mjs:757:61,
+  status: 500,
+  statusText: undefined,
+  headers: undefined,
+  data: undefined,
+  body: undefined,
+  unhandled: true
+}
+2026-11-29T10:13:45.873Z WARN [Better Auth]: Rate limiting could not determine a client IP and is falling back to a single shared per-path bucket. Ensure your runtime forwards a trusted client IP header, then set `advanced.ipAddress.ipAddressHeaders` or `advanced.ipAddress.trustedProxies` so the address can be resolved.

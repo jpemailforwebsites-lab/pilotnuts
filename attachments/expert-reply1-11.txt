@@ -1,0 +1,41 @@
+Two fixes applied.
+
+**1. Applied vs budget back link** — the button was a 48px icon slot, so "‹ Reports" wrapped. It now uses the existing text back style.
+
+```diff
+--- a/src/components/field/data-reports.tsx
++++ b/src/components/field/data-reports.tsx
+-      <button type="button" className="fx-back" onClick={...}>
++      <button type="button" className="fx-back fs-back" onClick={...}>
+         {id ? "‹ Reports" : "‹ Data"}
+```
+
+**2. One toast** — deleting a labor entry fired both the float "Hours removed" toast and the app's "Removed · Undo" notice. The float toast is dropped.
+
+```diff
+--- a/src/components/field/labor-sheet.tsx
++++ b/src/components/field/labor-sheet.tsx
+ 		if (res.ok) {
+-			showFloatToast("Hours removed");
+ 			props.onSaved();
+ 		} else setToast(res.reason || "Could not delete hours.");
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/data-back-and-toast.test.ts
+@@ Applied vs budget back link is one line
+@@ deleting a labor entry shows one toast: Removed · Undo
+```
+
+"‹ Reports" now stays on one line, same as the other back links. Deleting a labor entry shows only "Removed · Undo".
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +2 in `data-back-and-toast.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

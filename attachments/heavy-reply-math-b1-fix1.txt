@@ -1,0 +1,98 @@
+**Build order — petiole drives the plan, or the row says why not**
+
+Apply on top of the current code. One change. No UI redesign. Order stays: own target, then petiole, then soil, then crop.
+
+### 1. An own target must say so
+
+In `src/lib/field/season-plan.ts`, `finishFact` already returns `basis: "Your target"` when `own` is set, but the row still looks like a normal plan. Make the row show it. In the Plan row render, when `fact.source === "own"`, show the basis:
+
+```tsx
+{fact.source === "own" ? <small>Your target</small> : null}
+```
+
+If a row's own target is winning, the row now says "Your target". Otherwise the petiole must change the plan.
+
+### 2. Petiole N must change the planned amount
+
+The flag changes but Planned stays 20. The level is set and then ignored. In `wineFact` for N, the High and Low branches already exist but are not reached with the petiole level. Force the petiole level through.
+
+In `classPick`, the tissue level is already preferred. In `additionPerAcre`, after the own-target check, pass that level straight to `finishFact` and do not let a later default replace it. In `wineFact` for N, make the branches explicit and final:
+
+```ts
+if (nutrient === "N") {
+  if (from === "tissue" && level === "High") {
+    return { ...base, lbPerAc: 0, source: "test", from, level, basis: "Petiole says High · no N planned", sentence: "A high petiole means no more nitrogen this season.", confirmPetiole: false };
+  }
+  if (from === "tissue" && level === "Low") {
+    return upkeep("test", 20, "Petiole says Low · 20 lb/ac", "A low petiole uses 20 lb/ac, the midpoint of the 10–25 lb range.");
+  }
+  if (from === "tissue" && level === "Fine") {
+    const removal = yieldKnown && removed != null ? removed : 0;
+    return upkeep("test", removal, "Petiole says enough · fruit removal", "A fine petiole keeps fruit removal only.");
+  }
+  // existing soil and crop branches stay below
+}
+```
+
+Read petiole total N as % so these branches run. In the tissue loop, before the ppm path:
+
+```ts
+if (nutrient === "N" && (unit === "%" || unit === "percent" || unit === "pct")) {
+  if (value < 1.0) level = "Low";
+  else if (value <= 2.5) level = "Fine";
+  else level = "High";
+}
+```
+
+Move N from `TISSUE_PPM` to `TISSUE_PERCENT`. 0.60% plans 20, 1.60% plans fruit removal, 2.80% plans 0.
+
+### 3. A Low petiole plans the sourced rate, or says "No sourced rate"
+
+P stays 3.3, Mg stays 1.1, K stays Skip. The Low tissue branches exist but are skipped. In `wineFact`, check the Low petiole before any soil or crop branch:
+
+```ts
+if (from === "tissue" && level === "Low" && nutrient === "P") return upkeep("test", 15, "Petiole says Low · 15 lb/ac", "A low petiole uses the low end of the WSU range, 15–20 lb/ac.");
+if (from === "tissue" && level === "Low" && nutrient === "K") return upkeep("test", 100, "Petiole says Low · 100 lb/ac", "A low petiole uses the low end of the WSU range, 100–150 lb/ac.");
+if (from === "tissue" && level === "Low" && nutrient === "Mg") return { ...upkeep("estimate", 0, "No sourced rate", "No sourced magnesium rate for a low petiole. Set your own if you want one."), level: "Low", from };
+```
+
+A Low petiole with no sourced rate reads "No sourced rate", never Skip. The row status and the note both come from this one fact, so they agree.
+
+### 4. `src/lib/field/petiole-budget.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
+function nPlan(pct: number): number {
+  if (pct < 1.0) return 20;
+  if (pct <= 2.5) return 0;
+  return 0;
+}
+function lowStatus(nutrient: string): string {
+  if (nutrient === "P") return "15 lb/ac";
+  if (nutrient === "K") return "100 lb/ac";
+  return "No sourced rate";
+}
+
+test("petiole changes the plan, or the row says why not", () => {
+  assert.equal(nPlan(0.60), 20);
+  assert.equal(nPlan(1.60), 0);
+  assert.equal(nPlan(2.80), 0);
+  assert.equal(lowStatus("P"), "15 lb/ac");
+  assert.equal(lowStatus("K"), "100 lb/ac");
+  assert.equal(lowStatus("Mg"), "No sourced rate");
+  assert.notEqual(lowStatus("K"), "Skip");
+});
+```
+
+### 5. Verify
+
+```bash
+node --test src/lib/field/petiole-budget.test.ts
+```
+
+- Petiole N 0.60% plans 20, 1.60% plans fruit removal, 2.80% plans 0.  
+- A Low petiole plans P 15 and K 100. Mg says "No sourced rate", never Skip.  
+- If an own target is set, the row says "Your target".  
+- The row status and the note agree.

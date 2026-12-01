@@ -1,0 +1,68 @@
+```diff
+--- a/src/lib/field/lab-read.ts
++++ b/src/lib/field/lab-read.ts
+@@ -41,7 +41,7 @@
+ };
+ 
+-const READER_VERSION = "2026-11-29-ward-restore";
++const READER_VERSION = "2026-11-29-ward-s-order";
+```
+
+```diff
+--- a/src/lib/field/lab-read.server.ts
++++ b/src/lib/field/lab-read.server.ts
+@@ -7,7 +7,7 @@
+ import { combineLabReads, labFieldNames, normalizeLabRead, pageImages, parsePositionedLab, parseSoilTables, readIsSparse, type LabKind, type LabRead } from "./lab-read.ts";
+ 
+ const TEXT_MODEL = "grok-4-1-fast-non-reasoning";
+-const READER_VERSION = "2026-11-29-ward-restore";
++const READER_VERSION = "2026-11-29-ward-s-order";
+```
+
+```diff
+--- a/src/lib/field/lab-read.test.ts
++++ b/src/lib/field/lab-read.test.ts
+-  assert.match(server, /2026-11-29-ward-restore/);
++  assert.match(server, /2026-11-29-ward-s-order/);
+@@
+-  assert.match(client, /2026-11-29-ward-restore/);
+-  assert.match(server, /2026-11-29-ward-restore/);
++  assert.match(client, /2026-11-29-ward-s-order/);
++  assert.match(server, /2026-11-29-ward-s-order/);
+```
+
+```diff
+--- a/src/lib/field/soil-real-pdf.test.ts
++++ b/src/lib/field/soil-real-pdf.test.ts
++test("Ward live path: cache round-trip keeps S and printed sample order", async () => {
++  const cases = [
++    { file: "ward-1-expand.pdf", hash: "b".repeat(64), samples: 1, s: ["8.0"] },
++    { file: "ward-2.pdf", hash: "c".repeat(64), samples: 1, s: ["6.2"] },
++    { file: "ward-3.pdf", hash: "d".repeat(64), samples: 2, s: ["5.4", "10.0"] },
++    { file: "ward-4.pdf", hash: "e".repeat(64), samples: 1, s: ["8.6"] },
++  ];
++  for (const c of cases) {
++    const items = await itemsOf(new URL(`./fixtures/${c.file}`, import.meta.url));
++    const read = parsePositionedLab(items, "soil");
++    assert.ok(read, c.file);
++    assert.equal(read!.samples.length, c.samples, c.file);
++    for (const s of read!.samples) assert.equal(s.layers, undefined, c.file);
++    if (c.file === "ward-3.pdf") {
++      assert.equal(read!.samples[0]!.fields.find((f) => f.field === "pH")?.value, "7.9");
++      assert.equal(read!.samples[1]!.fields.find((f) => f.field === "pH")?.value, "7.0");
++    }
++    rememberLabRead(c.hash, "soil", read!);
++    const cached = cachedLabRead(c.hash, "soil");
++    assert.ok(cached, c.file);
++    assert.equal(cached!.samples.length, c.samples, c.file);
++    const got = cached!.samples.map((s) => s.fields.find((f) => f.field === "S")?.value);
++    assert.deepEqual(got, c.s, c.file);
++    if (c.file === "ward-3.pdf") {
++      assert.equal(cached!.samples[0]!.fields.find((f) => f.field === "pH")?.value, "7.9");
++      assert.equal(cached!.samples[1]!.fields.find((f) => f.field === "pH")?.value, "7.0");
++    }
++  }
++});
+```
+
+The live upload checks `cachedLabRead` first; the cache key includes `READER_VERSION`. The bump forces a fresh `parsePositionedLab` (which already maps Sulfate→S and sorts by printed order), and the new test confirms that round-trip keeps both.

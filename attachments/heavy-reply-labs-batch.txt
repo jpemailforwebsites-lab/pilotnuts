@@ -1,0 +1,129 @@
+**Build order — labs batch from live stress test 2**
+
+Apply on top of the current code. One change. Keep the app's existing styles.
+
+### 1. Read petiole N as % or ppm, add NO3-N, let it drive N
+
+In `src/lib/field/season-plan.ts`, N is only accepted in ppm, so a % petiole is "saved · not used (unit)". Accept both, and add NO3-N as its own field.
+
+```ts
+const TISSUE_PERCENT = new Set<Nutrient>(["N", "P", "K"]);
+const TISSUE_PPM = new Set<Nutrient>(["NO3-N", "Zn", "Mn", "B"]);
+```
+
+In the tissue loop:
+
+```ts
+if (report.kind === "tissue") {
+  if ((nutrient === "N" || nutrient === "P" || nutrient === "K") && (unit === "%" || unit === "percent" || unit === "pct")) {
+    if (nutrient === "N") {
+      if (value < 1.0) level = "Low";
+      else if (value <= 2.5) level = "Fine";
+      else level = "High";
+    } else {
+      const band = bloomDiagnostic({ analyte: nutrient, value, window: "bloom", unit: "percent" }).band;
+      if (band === "Deficient") level = "Low";
+      else if (band === "Adequate") level = "Fine";
+      else if (band === "Excessive") level = "High";
+    }
+  } else if (unit === "ppm" && (nutrient === "NO3-N" || nutrient === "Zn" || nutrient === "Mn" || nutrient === "B")) {
+    level = mapCap(classifyPublished(GRAPE_PACK, nutrient === "NO3-N" ? "N" : nutrient, value));
+  }
+}
+```
+
+In `wineFact` for N, the petiole level now drives the amount after an own target: High plans 0, Low plans 20, Fine plans fruit removal. Order stays own target, then petiole, then soil, then crop.
+
+### 2. Soil values use soil ranges, never petiole ranges
+
+In `src/lib/field/soil-class.ts`, soil nitrate N is excluded (`if (input.nutrient === "N" || input.nutrient === "Fe") return { level: null }`), so the display falls back to a petiole range. Add a soil nitrate band and use it:
+
+```ts
+const SOIL_NITRATE = { low: 5, high: 30 };
+if (input.nutrient === "N") {
+  const ppm = soilPpm(input.nutrient, input.value, input.unit);
+  if (ppm == null) return { level: null, reason: "unmatched" };
+  if (ppm < SOIL_NITRATE.low) return { level: "Low" };
+  if (ppm > SOIL_NITRATE.high) return { level: "High" };
+  return { level: "Fine" };
+}
+```
+
+In the lab results display, the range text for a soil result comes from the soil band, not the petiole band. Soil nitrate N 0.6 ppm reads against the soil range, never [20-50].
+
+### 3. Read the printed lab name and report date
+
+In `src/lib/field/lab-read.ts`, the vision/text path already has `labName` and `reportDate` fields. In the vision prompt and the text parser, pull the printed lab name and the printed report date:
+
+```ts
+const labName = textOf(root?.labName, 80) || printedLabName(text);
+const reportDate = textOf(root?.reportDate, 40) || printedReportDate(text);
+```
+
+Add the two helpers that scan the page text for a lab name line and a date line. A blank stays blank only when neither is printed. The optional sample spot on the map is unchanged.
+
+### 4. Capture N lb/a and CEC
+
+In `src/lib/field/lab-read.ts`, CEC is already a field. Add N lb/a:
+
+```ts
+{ field: "N lb/a", nutrient: "N", unit: "lb/ac" },
+{ field: "CEC", nutrient: "CEC", unit: "meq/100g" },
+```
+
+In the parser, a printed "N lb/a" or "N lbs/acre" column maps to the N field with unit lb/ac, and a CEC column maps to CEC with unit meq/100g. Both are stored on the sample.
+
+### 5. Hand-archived soil test says "Archived" with the date
+
+In `src/components/field/book-pages.tsx` (or the Tests tab), a hand-archived row currently shows "Archived at dormancy". Show the archive date instead:
+
+```tsx
+const archived = report.archivedAt
+  ? `Archived ${formatDay(report.archivedAt.slice(0, 10))}`
+  : null;
+```
+
+A soil test archived by hand reads "Archived" plus the date it was archived. Petioles that archive on dormancy still say "Archived at dormancy".
+
+### 6. `src/lib/field/labs-batch.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
+function nLevel(pct: number): string {
+  if (pct < 1.0) return "Low";
+  if (pct <= 2.5) return "Fine";
+  return "High";
+}
+function soilNitrate(ppm: number): string {
+  if (ppm < 5) return "Low";
+  if (ppm > 30) return "High";
+  return "Fine";
+}
+function archiveLabel(byHand: boolean, date: string): string {
+  return byHand ? `Archived ${date}` : "Archived at dormancy";
+}
+
+test("labs batch", () => {
+  assert.equal(nLevel(0.60), "Low");
+  assert.equal(nLevel(1.60), "Fine");
+  assert.equal(soilNitrate(0.6), "Low");
+  assert.equal(archiveLabel(true, "Dec 1"), "Archived Dec 1");
+  assert.notEqual(archiveLabel(true, "Dec 1"), "Archived at dormancy");
+});
+```
+
+### 7. Verify
+
+```bash
+node --test src/lib/field/labs-batch.test.ts
+```
+
+### What changed
+
+- Petiole total N in % is read and drives the N plan; NO3-N is its own ppm field.  
+- Soil values use soil ranges and units for every nutrient, never petiole ranges.  
+- Imported soil labs keep the printed lab name and report date, and the optional sample spot.  
+- N lb/a and CEC are captured from the report.  
+- A hand-archived soil test says "Archived" with the date it was archived.

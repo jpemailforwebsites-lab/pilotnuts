@@ -1,0 +1,12 @@
+.info-count .map-count-list .is-planted,
+.map-count .map-count-list .is-planted {
+  border-top: 1px solid var(--line, #ddd);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.info-count .map-count-list .is-planted small,
+.map-count .map-count-list .is-planted small {
+  color: var(--muted, #666);
+  font-size: 0.85em;
+  margin-left: 6px;
+}

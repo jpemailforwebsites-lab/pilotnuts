@@ -1,0 +1,127 @@
+**Build order — STEP 5 only**  
+Make the local soil path return null (so the server falls through to the LLM) whenever the layout is not unambiguous or the result fails a simple sanity check.  
+Do not change the server file, `detectLayout`, `parseCleanTable`, `parseNameValue`, `parseStackedTable`, `parseDepthRows`, tissue parsing, or any other function. Ward (stacked), Agvise depth, and Agro-One tissue stay on their existing paths.
+
+### 1. `src/lib/field/lab-read.ts`
+
+Add this helper just above `chooseSoilSamples` (or replace the existing `chooseSoilSamples` and the soil branch of `parsePositionedLab`):
+
+```ts
+function soilLocalIsSane(samples: { nutrients: { field: string; value: string; unit: string }[] }[]): boolean {
+  if (!samples.length) return false;
+  for (const sample of samples) {
+    const ph = sample.nutrients.find((n) => n.field === "pH");
+    if (ph) {
+      const val = parseFloat(ph.value);
+      if (!Number.isFinite(val) || val < 3 || val > 10 || /^\d{1,2}$/.test(ph.value.trim())) return false;
+    }
+    for (const n of sample.nutrients) {
+      if (n.field === "pH" || n.field === "OM" || n.field === "Soluble salts" || n.field.startsWith("Base sat")) continue;
+      if (/%|meq|mmolc/i.test(n.unit)) return false;
+    }
+  }
+  return true;
+}
+```
+
+Replace `chooseSoilSamples` with:
+
+```ts
+function chooseSoilSamples(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const stacked = parseStackedTable(rows);
+  if (stacked.length && stacked.every((s) => s.nutrients.length >= 8)) return stacked;
+  const layout = detectLayout(rows);
+  if (layout === "table") {
+    const table = parseCleanTable(rows);
+    if (table.length && table.every((s) => s.nutrients.length >= 4) && soilLocalIsSane(table)) return table;
+  }
+  if (layout === "namevalue") {
+    const named = parseNameValue(rows);
+    if (named.length && named[0]!.nutrients.length >= 5 && soilLocalIsSane(named)) return named;
+  }
+  return [];
+}
+```
+
+In `parsePositionedLab`, after the line that assigns `samples`, add the sanity gate for the non-depth soil path only:
+
+```ts
+const samples = kind === "tissue" ? parseTissueReport(rows) : (depthLabels.size >= 2 ? parseDepthRows(rows) : chooseSoilSamples(rows));
+if (!samples.length) return null;
+// Doubt on free-form or clean-table soil → null so the LLM runs
+if (kind === "soil" && depthLabels.size < 2 && !soilLocalIsSane(samples)) return null;
+return normalizeLabRead({ samples }, kind);
+```
+
+### 2. `src/lib/field/lab-read.test.ts`
+
+Import `parsePositionedLab` if it is not already imported, and add this test:
+
+```ts
+test("parsePositionedLab returns null on doubtful soil so the LLM can run", () => {
+  // single-digit pH that looks like a sample number → null
+  const badPh = [
+    { str: "pH", x: 40, y: 100 },
+    { str: "P", x: 90, y: 100 },
+    { str: "K", x: 140, y: 100 },
+    { str: "Ca", x: 190, y: 100 },
+    { str: "1", x: 42, y: 130 },
+    { str: "5.1", x: 92, y: 130 },
+    { str: "229", x: 142, y: 130 },
+    { str: "4566", x: 192, y: 130 },
+    { str: "2", x: 41, y: 155 },
+    { str: "4.8", x: 91, y: 155 },
+    { str: "277", x: 141, y: 155 },
+    { str: "3387", x: 191, y: 155 },
+  ];
+  assert.equal(parsePositionedLab(badPh, "soil"), null);
+
+  // main nutrient with % unit → null
+  const badUnit = [
+    { str: "pH", x: 20, y: 100 },
+    { str: "7.8", x: 80, y: 100 },
+    { str: "K", x: 20, y: 120 },
+    { str: "4.38", x: 80, y: 120 },
+    { str: "%", x: 110, y: 120 },
+    { str: "Ca", x: 20, y: 140 },
+    { str: "64.43", x: 80, y: 140 },
+    { str: "%", x: 120, y: 140 },
+    { str: "Mg", x: 20, y: 160 },
+    { str: "13.48", x: 80, y: 160 },
+    { str: "%", x: 120, y: 160 },
+  ];
+  assert.equal(parsePositionedLab(badUnit, "soil"), null);
+
+  // clear name-value that passes sanity → non-null
+  const good = [
+    { str: "pH", x: 20, y: 100 },
+    { str: "7.8", x: 80, y: 100 },
+    { str: "P", x: 20, y: 120 },
+    { str: "5.1", x: 80, y: 120 },
+    { str: "K", x: 20, y: 140 },
+    { str: "229", x: 80, y: 140 },
+    { str: "Ca", x: 20, y: 160 },
+    { str: "4566", x: 80, y: 160 },
+    { str: "Mg", x: 20, y: 180 },
+    { str: "259", x: 80, y: 180 },
+  ];
+  const read = parsePositionedLab(good, "soil");
+  assert.ok(read);
+  assert.ok(read!.samples[0]!.fields.some((f) => f.field === "pH" && f.value === "7.8"));
+});
+```
+
+### 3. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- The new test must pass (doubtful cases return null; the clear case returns a read).  
+- Ward, Agvise depth, and Agro-One tissue tests must still pass.  
+- No other files or functions are modified.  
+
+When `parsePositionedLab` returns null, the existing server path already falls through to the text or vision model. That is the root-cause fix.

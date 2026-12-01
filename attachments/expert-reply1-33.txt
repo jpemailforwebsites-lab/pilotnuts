@@ -1,0 +1,45 @@
+Two fixes.
+
+**1. Hide "Set P and K basis" when values are entered**
+
+```diff
+--- a/src/components/apply/ApplyComposer.tsx
++++ b/src/components/apply/ApplyComposer.tsx
+-const needsBasis = (bottle.analysis.P > 0 || bottle.analysis.K > 0) && basisForProduct(bottle.pkBasis) === "unknown";
++const needsBasis = basisForProduct(bottle.pkBasis) === "unknown" && !((bottle.analysis.P ?? 0) > 0 || (bottle.analysis.K ?? 0) > 0);
+```
+
+Same change in `ProductLotsSheet.tsx`. A mix with P 4% and K 8% no longer shows the button.
+
+**2. Whole field chip shows lb/ac over varietal acres**
+
+```diff
+--- a/src/components/field/plan-screen.tsx
++++ b/src/components/field/plan-screen.tsx
+-              return { figures: { planned: plannedLb, applied: appliedLb, left: leftLb < 0 ? 0 : leftLb, over: leftLb < 0 ? -leftLb : null }, tags };
++              let totalAcres = 0;
++              // ... accumulate totalAcres ...
++              const rate = totalAcres > 0 ? 1 / totalAcres : 0;
++              return { figures: { planned: plannedLb * rate, applied: appliedLb * rate, left: leftLb < 0 ? 0 : leftLb * rate, over: leftLb < 0 ? -leftLb * rate : null }, tags };
+```
+
+The Whole field chip now shows the same lb/ac as Apply and each varietal chip. Only created varietals have plans.
+
+**Tests**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/basis-and-field-rate.test.ts
+@@ Set P and K basis hides when P or K values are entered
+@@ Whole field chip shows lb/ac over varietal acres
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +2 in `basis-and-field-rate.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

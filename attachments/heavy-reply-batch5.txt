@@ -1,0 +1,97 @@
+**Build order — Stock small fixes**
+
+Apply on top of the current code. One change. Keep the current look.
+
+### 1. Product sheet sits fully above the nav
+
+In `src/components/stock/ProductLotsSheet.tsx`, the sheet uses `sheet-clear` with the panel pinned to the bottom and no nav offset, so Delete product sits over the bottom nav. Give the panel the same bottom offset the Receive sheet's `cab-sheet` already uses:
+
+```tsx
+<div onClick={(event) => event.stopPropagation()} style={{ width: "100%", maxWidth: 520, maxHeight: "calc(100dvh - var(--tabbar-h, 64px) - var(--safe-bottom, 0px) - 12px)", overflow: "auto", scrollbarWidth: "none", background: "#0c100d", borderRadius: "16px 16px 0 0", padding: 16, marginBottom: "calc(var(--tabbar-h, 64px) + var(--safe-bottom, 0px))", color: "#eeece4" }}>
+```
+
+The sheet now ends above the nav with padding, like the Receive sheet.
+
+### 2. Cabinet list row at 2 decimals
+
+In `src/components/stock/StockCabinets.tsx`, import `formatAmountFixed` and use it for the row amount:
+
+```tsx
+<em>{formatAmountFixed(row.raw, row.unit)}</em>
+```
+
+Use it in both the search results row and the cabinet list row. 14.25 shows as 14.25 lb.
+
+### 3. Lots follow a unit change
+
+In `src/components/stock/ProductLotsSheet.tsx`, where Edit saves the bottle, if the unit changed, update that product's lots before saving:
+
+```ts
+if (unitText !== item.unit) {
+  const nextLots = lots.map((lot) => lot.productId === item.productId ? { ...lot, unit: unitText } : lot);
+  writeJson(LOTS_KEY, nextLots);
+  window.dispatchEvent(new Event("fv-device-stores"));
+}
+```
+
+Import `LOTS_KEY` and `writeJson` from the cabinets module, or call the existing lot writer if one is already in scope. The LOT row then shows the same unit as on hand.
+
+### 4. Long name ellipsizes, Close x stays visible
+
+In the product sheet header:
+
+```tsx
+<div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
+  <h2 style={{ margin: 0, fontSize: 22, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 }}>{item.name}</h2>
+  <button type="button" aria-label="Close" onClick={onClose} style={{ background: "none", border: "none", color: "#eeece4", fontSize: 20, flex: "none" }}>×</button>
+</div>
+```
+
+In `StockCabinets.tsx`, the product row name:
+
+```tsx
+<b style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block", maxWidth: "100%" }}>{row.name}</b>
+```
+
+A 200-character name truncates, and the Close x always stays on screen.
+
+### 5. Cap a huge receive
+
+In `src/components/stock/ReceiveSheet.tsx`, in `submit`, before saving:
+
+```ts
+if (totalQty > 1_000_000) {
+  setError("Amount is too large. Enter 1,000,000 or less.");
+  return;
+}
+```
+
+### 6. `src/lib/field/stock-ui.test.ts`
+
+Add:
+
+```ts
+test("product sheet clears the nav, list is 2 decimals, receive is capped", () => {
+  const sheet = readFileSync(new URL("../../components/stock/ProductLotsSheet.tsx", import.meta.url), "utf8");
+  const cabinets = readFileSync(new URL("../../components/stock/StockCabinets.tsx", import.meta.url), "utf8");
+  const receive = readFileSync(new URL("../../components/stock/ReceiveSheet.tsx", import.meta.url), "utf8");
+  assert.match(sheet, /--tabbar-h/);
+  assert.match(sheet, /textOverflow:\s*"ellipsis"/);
+  assert.match(cabinets, /formatAmountFixed/);
+  assert.match(receive, /1_000_000/);
+  assert.match(receive, /Amount is too large/);
+});
+```
+
+### 7. Verify
+
+```bash
+node --test src/lib/field/stock-ui.test.ts
+```
+
+- The product sheet's Delete product sits fully above the bottom nav with padding.  
+- The cabinet list row shows 2 decimals.  
+- After Edit changes the unit, the LOT row matches.  
+- A long name truncates and the Close x stays visible.  
+- A receive over 1,000,000 is blocked with a short message.  
+- The look is unchanged.

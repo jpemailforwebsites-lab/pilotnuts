@@ -1,0 +1,32 @@
+The Save target button was a text link. It now uses the app's standard full-width Save button, and the plan page clears the tab bar so the focus ring is fully visible.
+
+```diff
+--- a/src/components/field/plan-screen.tsx
++++ b/src/components/field/plan-screen.tsx
+-      <button type="submit" className="sp-link">Save target</button>
++      <button type="submit" className="sp-primary">Save target</button>
+```
+
+```diff
+--- a/src/season-ui.css
++++ b/src/season-ui.css
++.tab-scroll .sp-page{padding-bottom:calc(var(--tabbar-h, 72px) + 24px)}
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/plan-save-target-button.test.ts
+@@ Save target renders with the standard full-width button class
+```
+
+`sp-primary` is the existing Save style (gold, full width, 48px). The page now pads by the tab bar height plus 24px, so the button and its focus ring scroll fully above the tabs.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `plan-save-target-button.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

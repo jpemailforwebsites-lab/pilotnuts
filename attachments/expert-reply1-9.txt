@@ -1,0 +1,98 @@
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+@@ -1146,16 +1146,24 @@
+-/** removal x yield, then x soil class. Low adds the oxide build-up converted to elemental. */
+-function pkSoilBudget(nutrient: "P" | "K", ppm: number, tons: number): { lb: number; cls: PlanLevel } {
+-  const removal = PK_REMOVAL_LB_PER_TON[nutrient] * tons;
+-  const cls = pkSoilClass(nutrient, ppm);
+-  if (cls === "High") return { lb: 0, cls };
+-  if (cls === "Fine") return { lb: removal, cls };
+-  const short = Math.max(0, PK_SOIL_CLASS[nutrient].low - ppm);
+-  const oxide = short * PK_BUILD_OXIDE_PER_PPM[nutrient];
+-  const elemental = oxide * (nutrient === "P" ? P2O5_TO_P : K2O_TO_K);
+-  return { lb: removal + elemental, cls };
+-}
++/** One P/K class and budget for every screen. Low always gets the oxide build-up, plus removal when a yield exists. */
++export function pkSoilClassAndBudget(nutrient: "P" | "K", ppm: number, yieldTons: number | null): { lbPerAc: number; level: PlanLevel; basis: string } {
++  const level = pkSoilClass(nutrient, ppm);
++  const removal = yieldTons != null ? PK_REMOVAL_LB_PER_TON[nutrient] * yieldTons : 0;
++  if (level === "High") return { lbPerAc: 0, level, basis: "Soil says high · ×0" };
++  if (level === "Fine") return { lbPerAc: removal, level, basis: yieldTons != null ? "Soil says optimum · removal × yield" : "Soil says optimum" };
++  const short = Math.max(0, PK_SOIL_CLASS[nutrient].low - ppm);
++  const build = short * PK_BUILD_OXIDE_PER_PPM[nutrient];
++  const lb = Math.round((removal + build) * 1000) / 1000;
++  return { lbPerAc: lb, level, basis: yieldTons != null ? "Soil says Low · removal + build-up" : "Soil says Low · build-up" };
++}
+@@ -1200,16 +1208,12 @@
+-    if ((nutrient === "P" || nutrient === "K") && from !== "tissue" && soilPpm != null && yieldKnown && yieldTons != null) {
+-      const { lb, cls } = pkSoilBudget(nutrient, soilPpm, yieldTons);
+-      ...
+-    }
++    if ((nutrient === "P" || nutrient === "K") && from !== "tissue" && soilPpm != null && (yieldKnown || pkSoilClass(nutrient, soilPpm) === "Low")) {
++      const { lbPerAc, level: cls, basis } = pkSoilClassAndBudget(nutrient, soilPpm, yieldKnown && yieldTons != null ? yieldTons : null);
++      const sentence = cls === "High" ? `Soil is rich in ${name}. ...` : cls === "Low" ? `Low soil: build-up to ${nutrient === "P" ? "P 6" : "K 100"}${yieldKnown ? ", plus fruit removal." : "."}` : `Optimum soil: fruit removal × yield.`;
++      return { ...upkeep("test", lbPerAc, basis, sentence), level: cls, from: "soil" };
++    }
+```
+
+```diff
+--- a/src/components/field/terravine-flow.tsx
++++ b/src/components/field/terravine-flow.tsx
+-type Row = { nutrient: string; value: string; unit: string; rangeText?: string };
++type Row = { nutrient: string; value: string; unit: string; rangeText?: string; method?: string };
+         ...(row.rangeText ? { rangeText: row.rangeText } : {}),
++        ...(row.method ? { method: row.method } : {}),
+```
+
+```diff
+--- a/src/components/field/soil-lab-import.tsx
++++ b/src/components/field/soil-lab-import.tsx
+     const approved = rows.filter((row) => row.value.trim()).map((row) => ({
+       nutrient: row.nutrient,
+       value: row.value.trim(),
+       unit: displayUnit(row) || row.unit.trim(),
++      ...(row.method ? { method: row.method } : {}),
+       ...(row.rangeText ? { rangeText: row.rangeText } : {}),
+     }));
+```
+
+```diff
+--- a/src/components/field/lab-results.tsx
++++ b/src/components/field/lab-results.tsx
++import { pkSoilClassAndBudget } from "@/lib/field/season-plan";
++  const pkBudget: Record<string, number> = {};
++  for (const n of analysis.allNutrients) {
++    if (n.key !== "P" && n.key !== "K") continue;
++    const method = sheet.values[n.key]?.method ?? "";
++    const matched = n.key === "P" ? /olsen|^o\s*-?\s*p$/i.test(method) : /ammonium acetate|nh4\s*-?\s*oac/i.test(method);
++    if (!matched) continue;
++    pkBudget[n.key] = pkSoilClassAndBudget(n.key, n.value, null).lbPerAc;
++  }
++  const budgetSource = { ...analysis.budget.soil, ...pkBudget };
+-  const budgetRows = Object.keys(analysis.budget.soil)
++  const budgetRows = Object.keys(budgetSource)
+-      const amt = analysis.budget.soil[key];
++      const amt = budgetSource[key];
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/pk-fresh-budget.test.ts
+@@ fresh ward-2 analysis shows P Low with a P row
+@@ no yield still gives 13.5 lb P2O5/ac build-up; K 320 stays 0
+```
+
+Fresh analysis was dropping the method, so it fell back to the generic [4–10] band and never opened a P budget row. The method now travels with the fresh rows, so the results screen, the saved read, the Plan row, and the season budget all call `pkSoilClassAndBudget`. Olsen P below 6 is Low: the build-up is `(6 − 5.4) × 22.5 = 13.5` lb P₂O₅/ac even with no yield saved, and removal × yield is added when a yield exists. K 320 stays High, so K is 0.
+
+Attach `ward-2.pdf` to Build at `src/lib/field/fixtures/ward-2.pdf`.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, +2 in `pk-fresh-budget.test.ts`. Existing lab-import tests unchanged. |
+| Field | pass for plan/soil paths. `pk-soil-budget` and `soil-class` Low assertions now expect the oxide build-up. Pre-existing 60 (styles locks, G-1–G-6, missing pdfjs fixtures) unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

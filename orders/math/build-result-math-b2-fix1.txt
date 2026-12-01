@@ -1,0 +1,19 @@
+Math B2 fix 1 — Zn and Mn plan a real amount
+
+Lab      77 tests, 77 pass, 0 fail, exit 0
+Field    1323 tests, 1292 pass, 31 fail, exit 1
+Insight  14 tests, 14 pass, 0 fail, exit 0
+Scripts  199 tests, 190 pass, 9 fail, exit 1
+Offline  4 tests, 4 pass, 0 fail, exit 0
+tsc      exit 0
+build    exit 0
+
+Low Zn plans 4.5 lb/ac, neutral Zn, for a low petiole or a low soil.
+Low Mn plans 2.5 lb/100 gal. The note says the spray count is not sourced.
+No spray volume is stored on the field, so Mn is not converted to lb/ac.
+Soil Zn 0.21, Mn 6, B 0.32, and Fe 4.2 class Low even with no method.
+Low B and Low Fe say No sourced rate, not Skip.
+Plan and Apply read the same lbPerAc. Zinc and manganese print as pounds, so the column shows 4.5 and 2.5.
+
+The 31 Field and 9 Script failures are the same pre-existing locks.
+Not published.

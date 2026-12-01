@@ -1,0 +1,103 @@
+**Build order — STEP 4 only**  
+Rewrite `parseNameValue` so multi-name lines work: each name owns the number immediately to its right, stopping at the next name, and the unit is taken only from the printed tokens beside that pair.  
+Do not change `detectLayout`, `parseCleanTable`, `chooseSoilSamples`, `parseStackedTable`, `parseDepthRows`, tissue parsing, or any other function. Ward, Agvise depth, and Agro-One tissue stay on their existing paths.
+
+### 1. `src/lib/field/lab-read.ts`
+
+Export `parseNameValue` and replace the whole function with this version:
+
+```ts
+export function parseNameValue(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const nutrients: { field: string; value: string; unit: string; method: string }[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const named = row.items
+      .map((item) => ({ item, field: fieldFromText(item.str) }))
+      .filter((entry): entry is { item: PosItem; field: string } => !!entry.field && !entry.field.startsWith("Base sat"))
+      .sort((a, b) => a.item.x - b.item.x);
+    if (!named.length) continue;
+    for (let i = 0; i < named.length; i += 1) {
+      const name = named[i]!;
+      if (seen.has(name.field)) continue;
+      const nextX = named[i + 1]?.item.x ?? Infinity;
+      const right = row.items
+        .filter((item) => item.x > name.item.x + 4 && item.x < nextX && numberIn(item.str) && !DEPTH_RE.test(item.str))
+        .sort((a, b) => a.x - b.x);
+      if (!right.length) continue;
+      const hit = right[0]!;
+      const value = numberIn(hit.str);
+      if (!value) continue;
+      const unit = unitOf(hit.str) || unitOf(name.item.str) || "";
+      seen.add(name.field);
+      nutrients.push({ field: name.field, value, unit, method: "" });
+    }
+  }
+  if (nutrients.length < 3) return [];
+  return [{ label: "", nutrients }];
+}
+```
+
+### 2. `src/lib/field/lab-read.test.ts`
+
+Import `parseNameValue` and add this test:
+
+```ts
+test("parseNameValue handles multi-name lines and keeps the unit printed beside the value", () => {
+  // two names on one line (watersag / pennstate style)
+  const multi = [
+    { y: 100, items: [
+      { str: "Phosphorus", x: 20, y: 100 },
+      { str: "157", x: 90, y: 100 },
+      { str: "ppm", x: 120, y: 100 },
+      { str: "Boron", x: 180, y: 100 },
+      { str: "0.51", x: 230, y: 100 },
+    ]},
+    { y: 130, items: [
+      { str: "pH", x: 20, y: 130 },
+      { str: "5.6", x: 80, y: 130 },
+    ]},
+    { y: 160, items: [
+      { str: "K", x: 20, y: 160 },
+      { str: "125", x: 80, y: 160 },
+      { str: "ppm", x: 110, y: 160 },
+    ]},
+  ];
+  const samples = parseNameValue(multi);
+  assert.equal(samples.length, 1);
+  const nutrients = samples[0]!.nutrients;
+  assert.equal(nutrients.find((n) => n.field === "P")?.value, "157");
+  assert.equal(nutrients.find((n) => n.field === "B")?.value, "0.51");
+  assert.equal(nutrients.find((n) => n.field === "pH")?.value, "5.6");
+  assert.equal(nutrients.find((n) => n.field === "K")?.value, "125");
+
+  // single-name rows still work
+  const single = [
+    { y: 100, items: [{ str: "pH", x: 20, y: 100 }, { str: "7.8", x: 80, y: 100 }] },
+    { y: 120, items: [{ str: "P", x: 20, y: 120 }, { str: "5.1", x: 80, y: 120 }, { str: "ppm", x: 110, y: 120 }] },
+    { y: 140, items: [{ str: "K", x: 20, y: 140 }, { str: "229", x: 80, y: 140 }] },
+    { y: 160, items: [{ str: "Ca", x: 20, y: 160 }, { str: "4566", x: 80, y: 160 }] },
+  ];
+  const singleSamples = parseNameValue(single);
+  assert.equal(singleSamples.length, 1);
+  assert.equal(singleSamples[0]!.nutrients.find((n) => n.field === "pH")?.value, "7.8");
+  assert.equal(singleSamples[0]!.nutrients.find((n) => n.field === "P")?.value, "5.1");
+  assert.equal(singleSamples[0]!.nutrients.find((n) => n.field === "K")?.value, "229");
+  assert.equal(singleSamples[0]!.nutrients.find((n) => n.field === "Ca")?.value, "4566");
+
+  // too few nutrients → empty
+  assert.deepEqual(parseNameValue([{ y: 100, items: [{ str: "pH", x: 20, y: 100 }, { str: "7.8", x: 80, y: 100 }] }]), []);
+});
+```
+
+### 3. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- The new `parseNameValue` test must pass.  
+- Ward, Agvise depth, and Agro-One tissue tests must still pass.  
+- No other files or functions are modified.

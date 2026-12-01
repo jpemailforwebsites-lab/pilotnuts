@@ -1,0 +1,19 @@
+Math B1 fix 2 — live Plan rows follow the petiole
+
+Lab      77 tests, 77 pass, 0 fail, exit 0
+Field    1322 tests, 1291 pass, 31 fail, exit 1
+Insight  14 tests, 14 pass, 0 fail, exit 0
+Scripts  199 tests, 190 pass, 9 fail, exit 1
+Offline  4 tests, 4 pass, 0 fail, exit 0
+tsc      exit 0
+build    exit 0
+
+A soil nitrogen class no longer blocks the bloom petiole.
+1.60% N plans fruit removal (0 when yield is not saved), not 20.
+0.60% N plans 20. 2.80% N plans 0.
+Low P plans 15. Low K plans 100. Low Mg says No sourced rate.
+A row with a real rate does not say Skip.
+An own target row says Your target.
+
+The 31 Field and 9 Script failures are the same pre-existing locks.
+Not published.

@@ -1,0 +1,19 @@
+/* Sheets dock in the area above the bottom nav. The six tabs stay visible and tappable. */
+.tabs { z-index: 50; }
+.scrim.is-open {
+  bottom: calc(var(--tabbar-h) + var(--safe-bottom));
+  overflow: hidden;
+}
+.scrim.is-open > .fv-sheet {
+  max-height: 100%;
+}
+.scrim.is-open > .fv-sheet.is-tall,
+.scrim.is-open > .fv-sheet.is-create {
+  height: 100%;
+  max-height: 100%;
+}
+.tl-quiet {
+  margin: 4px 0 0;
+  color: #c8c0ae;
+  font: 500 14px/1.35 var(--font-ui);
+}

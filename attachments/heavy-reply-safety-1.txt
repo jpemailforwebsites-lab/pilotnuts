@@ -1,0 +1,110 @@
+**Build order — signed-out data safety**
+
+Apply on top of the current code. One change. No UI redesign.
+
+### 1. A 401 or failed server call never wipes local fields
+
+In `src/components/field/use-book.ts`, three places clear fields. Guard each so a failed or 401 call keeps the local book.
+
+**Signing out must not empty the book.** Around the `prev && !next` block, stop clearing fields:
+
+```ts
+if (prev && !next) {
+  const current = snapshot.current;
+  if (current) {
+    writePhoneJournal(current, prev, prevFarm);
+    void saveLocal(current, prev, prevFarm);
+  }
+}
+```
+
+Remove the `fields: [], bases: [], ...` wipe. The signed-out book keeps its fields.
+
+**A server `access: "none"` or 401 must not empty the book.** In the `listBook` result handler, when `remote.access === "none"` or the call throws a 401, return without clearing:
+
+```ts
+if (remote.access === "none") {
+  return { ok: true };
+}
+```
+
+And in the catch that treats the error as auth:
+
+```ts
+const auth = text.includes("Sign in to save") || text.includes("Unauthorized") || text.includes("401");
+if (auth) return { ok: true };
+```
+
+**Hydration always falls back to the local journal.** In the `loadLocalDetailed` result, if the server call failed, keep the journal:
+
+```ts
+const local = loaded.ok ? pickPhoneBook(loaded.state, journal) : (journal?.state ?? null);
+```
+
+That line already prefers the journal on failure. Leave it. Do not add a path that publishes an empty book after a 401.
+
+### 2. Signed out shows no stuck sync badge
+
+In `src/lib/sync/client.ts`, `currentStatus` returns `"syncing"` whenever the queue has items and the network is up. When signed out, return local instead:
+
+```ts
+export function currentStatus(signedIn = true): SyncStatus {
+  const pending = loadQueue().length;
+  if (!signedIn) return { state: "offline", pending: 0 };
+  const state: SyncState = pending === 0 && !flushing ? "synced" : networkDown ? "offline" : "syncing";
+  return { state, pending };
+}
+```
+
+In `src/components/sync/SyncStatus.tsx`, pass the signed-in flag (read it from the same place the app already knows the user) so a signed-out user sees no "Syncing (51)".
+
+### 3. Yield Save works signed out
+
+In `src/components/field/book-pages.tsx`, `LastYieldSheet.save` returns silently when `!props.editor`. Remove that early return so the commit runs for a signed-out user, and surface a failure:
+
+```ts
+function save() {
+  const n = Number(amount.trim());
+  if (!Number.isFinite(n) || n <= 0) {
+    setError("Enter a yield above 0.");
+    return;
+  }
+  // ... existing year and note checks ...
+  const harvested = props.onCommit?.({ /* existing harvest.upsert op */ }) as { ok?: boolean; reason?: string } | undefined;
+  if (harvested && harvested.ok === false) {
+    setError(harvested.reason || "Not saved");
+    return;
+  }
+  // ... existing withSeasonYield ...
+  props.onClose();
+}
+```
+
+The commit already writes locally. A signed-out user now saves, and a real failure shows a short message.
+
+### 4. `src/lib/field/data-safety.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+test("a 401 reload keeps all fields", () => {
+  const book = readFileSync(new URL("../../components/field/use-book.ts", import.meta.url), "utf8");
+  const signOut = book.slice(book.indexOf("if (prev && !next)"), book.indexOf("if (prev && !next)") + 300);
+  assert.doesNotMatch(signOut, /fields:\s*\[\]/);
+  const none = book.slice(book.indexOf('remote.access === "none"'), book.indexOf('remote.access === "none"') + 200);
+  assert.match(none, /return \{ ok: true \}/);
+  assert.doesNotMatch(none, /setFields\(\[\]\)/);
+});
+```
+
+### 5. Verify
+
+```bash
+node --test src/lib/field/data-safety.test.ts
+```
+
+- A reload with a new `?x=` and a 401 on `_serverFn` keeps every field, the switcher, Home board, and Data. Local data is never wiped by a failed or 401 server call.  
+- Signed out, Labor shows no stuck "Syncing" badge.  
+- Yield Save saves locally when signed out, or shows a short message if it fails.

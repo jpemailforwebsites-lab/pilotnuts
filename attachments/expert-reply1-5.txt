@@ -1,0 +1,81 @@
+```diff
+--- a/src/components/field/lab-results.tsx
++++ b/src/components/field/lab-results.tsx
+@@ -4,6 +4,7 @@
+ import { reportToSheet } from "@/lib/lab-analyzer/from-report";
+ import type { PlanLabChip } from "@/lib/lab-analyzer/plan-chips";
+ import type { LabReport } from "@/lib/field/plan-evidence";
++import { NutrientBadge } from "./element-mark";
+ import "@/lab-results.css";
+@@ -99,6 +100,7 @@
+             <div key={n.key} className="lab-row">
+               <div className="lab-row-line">
++                <NutrientBadge nutrient={n.key} />
+                 <span className="lab-name">{nutrientName(n.key)}</span>
+                 <span className="lab-value">{n.value} {n.unit}</span>
+```
+
+```diff
+--- a/src/lab-results.css
++++ b/src/lab-results.css
+@@ -51,7 +51,8 @@
+   padding: 10px 0;
+ }
+-.lab-row-line { display: flex; align-items: center; gap: 4px; font-size: 14px; min-width: 0; }
++.lab-row-line { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; }
++.lab-row-line .nutrient-badge { margin-right: 2px; }
+ .lab-name { flex: 1 1 auto; min-width: 0; font-weight: 600; }
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/lab-colors.test.ts
+@@ -0,0 +1,40 @@
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++import test from "node:test";
++import type { LabReport } from "./plan-evidence.ts";
++
++const MOCK_NUTRIENTS = ["N", "K", "P", "Ca", "Mg", "Mn", "Fe", "Cu", "B", "Zn", "S"] as const;
++
++function savedReport(): LabReport {
++  return {
++    id: "saved-1", fieldId: "f1", scopeId: "v1", kind: "tissue", tissue: "petiole",
++    timing: "bloom", date: "2026-04-04", lab: "Waypoint Analytical Tennessee, Inc.",
++    method: "", depth: "", fileName: "lab.pdf", fileData: "",
++    results: MOCK_NUTRIENTS.map((nutrient) => ({ nutrient, value: "1", unit: "%" })),
++    savedAt: "2026-04-05T00:00:00.000Z",
++  };
++}
++
++function read(rel: string): string {
++  return readFileSync(new URL(rel, import.meta.url), "utf8");
++}
++
++test("a saved, reopened read renders each nutrient in its macro or micro color", () => {
++  const report = savedReport();
++  assert.equal(report.results.length, MOCK_NUTRIENTS.length);
++  const marks = read("../../components/field/element-mark.tsx");
++  for (const nutrient of MOCK_NUTRIENTS) {
++    assert.match(marks, new RegExp(`${nutrient}:\\s*"#[0-9A-Fa-f]{6}"`), `${nutrient} missing a color token`);
++  }
++  const screen = read("../../components/field/lab-results.tsx");
++  assert.match(screen, /NutrientBadge/);
++  assert.match(screen, /<NutrientBadge nutrient=\{n\.key\} \/>/);
++  const session = read("../../components/field/data-lab-session.tsx");
++  assert.match(session, /props\.request\.report/);
++  assert.match(session, /<LabResults /);
++});
+```
+
+Every lab result row now renders the existing `NutrientBadge`, which draws the colored circle from `ELEMENT_COLOR` (N green, P orange, K purple, Ca tan, Mg green, S yellow, Fe red, and the rest). Fresh reads and reopened saved reads both go through `LabResults` in `DataLabSession`, so both get the colors. No new screens or tokens.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, +1 in `lab-colors.test.ts`. Existing lab-import and lab-read tests unchanged. |
+| Field | pass for plan/soil paths. Pre-existing 60 (styles locks, G-1–G-6, missing pdfjs) unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

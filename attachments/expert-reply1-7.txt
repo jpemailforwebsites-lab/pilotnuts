@@ -1,0 +1,108 @@
+```diff
+--- a/src/components/field/lab-results.tsx
++++ b/src/components/field/lab-results.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useMemo, useState, type CSSProperties } from "react";
+ import { formatLabAmount, labAppliedRate, labLeftAmount, type LabLedger } from "@/lib/lab-analyzer/applied";
++import { theoryAcres } from "@/lib/field/plan-basis";
+@@ -64,6 +65,10 @@
+   const foliarOpps = ordered.filter((n) => getStatus(n) === "OK" && n.key === "B");
+   const budgetOrder = ["N", "P", "K", "Ca", "Mg", "S", "Zn", "B", "Mn", "Fe", "Cu"];
++  const acres = props.ledger ? theoryAcres(props.ledger.doc, props.ledger.scopeId) : 0;
++  const blockOf = (rate: number) => (acres > 0 ? rate * acres : rate);
++  const amountText = (total: number) => `${formatLabAmount(total)} lb`;
++  const rateText = (rate: number) => `${formatLabAmount(rate)} lb/ac`;
+   const budgetRows = Object.keys(analysis.budget.soil)
+@@ -73,10 +78,21 @@
+       if (amt === 0 || amt === null || amt === undefined) return null;
+       const n = analysis.allNutrients.find((x) => x.key === key);
+-      const needed = typeof amt === "number" ? formatLabAmount(amt) : amt;
+-      const appliedRate = props.ledger ? labAppliedRate(props.ledger.doc, props.ledger.scopeId, props.ledger.season, key) : 0;
+-      const applied = formatLabAmount(appliedRate ?? 0);
+-      const left = typeof amt === "number" ? formatLabAmount(labLeftAmount(amt, appliedRate)) : needed;
+-      return { key, needed, applied, left, next: nextStep(key, n, amt as BudgetAmount) };
++      const neededRate = typeof amt === "number" ? amt : null;
++      const appliedRate = props.ledger ? labAppliedRate(props.ledger.doc, props.ledger.scopeId, props.ledger.season, key) ?? 0 : 0;
++      const neededBlock = neededRate != null ? blockOf(neededRate) : null;
++      const appliedBlock = blockOf(appliedRate);
++      const leftBlock = neededBlock != null ? labLeftAmount(neededBlock, appliedBlock) : null;
++      const leftRate = neededRate != null ? labLeftAmount(neededRate, appliedRate) : null;
++      const needed = neededBlock != null ? amountText(neededBlock) : String(amt);
++      const applied = amountText(appliedBlock);
++      const left = leftBlock != null ? amountText(leftBlock) : needed;
++      return {
++        key, needed, neededRate: neededRate != null ? rateText(neededRate) : "",
++        applied, appliedRate: rateText(appliedRate),
++        left, leftRate: leftRate != null ? rateText(leftRate) : "",
++        next: nextStep(key, n, amt as BudgetAmount),
++      };
+     })
+-    .filter((row): row is { key: string; needed: string; applied: string; left: string; next: string } => !!row);
++    .filter((row): row is { key: string; needed: string; neededRate: string; applied: string; appliedRate: string; left: string; leftRate: string; next: string } => !!row);
+@@ -154,9 +170,9 @@
+                 {budgetRows.map((row) => (
+                   <tr key={row.key}>
+                     <td>{nutrientName(row.key)}</td>
+-                    <td>{row.needed}</td>
+-                    <td>{row.applied}</td>
+-                    <td>{row.left}</td>
++                    <td><span>{row.needed}</span>{row.neededRate ? <small className="lab-rate">{row.neededRate}</small> : null}</td>
++                    <td><span>{row.applied}</span><small className="lab-rate">{row.appliedRate}</small></td>
++                    <td><span>{row.left}</span>{row.leftRate ? <small className="lab-rate">{row.leftRate}</small> : null}</td>
+                     <td>{row.next}</td>
+                   </tr>
+                 ))}
+```
+
+```diff
+--- a/src/lab-results.css
++++ b/src/lab-results.css
+@@ -111,6 +111,7 @@
+ .lab-budget td:last-child { text-align: left; padding-left: 10px; color: var(--lab-muted); font-weight: 400; white-space: nowrap; }
+ .lab-budget td { border-top: 1px solid #222; padding: 8px 0; text-align: right; font-variant-numeric: tabular-nums; }
++.lab-rate { display: block; margin-top: 1px; font-size: 10px; line-height: 1.2; color: var(--lab-muted); font-weight: 400; }
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/lab-analyzer/lab-budget-acres.test.ts
+@@ -0,0 +1,22 @@
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++import test from "node:test";
++import { blankField } from "../field/doc.ts";
++import { theoryAcres } from "../field/plan-basis.ts";
++import { formatLabAmount, labLeftAmount } from "./applied.ts";
++
++test("20 lb/ac on 0.33 ac shows 6.6 lb needed and left", () => {
++  const doc = blankField({
++    id: "f", name: "Block", rows: 1, vinesPerRow: 1, vineFt: 6, rowFt: 10, headlandFt: 0,
++    lat: 34, lon: -112, weatherZip: "85001", now: "2026-11-29T12:00:00.000Z",
++  });
++  doc.acresOverride = 0.33;
++  const acres = theoryAcres(doc, "field");
++  assert.equal(acres, 0.33);
++  const needed = 20 * acres;
++  const applied = 0 * acres;
++  const left = labLeftAmount(needed, applied);
++  assert.equal(formatLabAmount(needed), "6.6");
++  assert.equal(formatLabAmount(left), "6.6");
++  assert.equal(left, needed - applied);
++  const screen = readFileSync(new URL("../../components/field/lab-results.tsx", import.meta.url), "utf8");
++  assert.match(screen, /theoryAcres/);
++  assert.match(screen, /amountText\(neededBlock\)/);
++  assert.match(screen, /className="lab-rate"/);
++});
+```
+
+Needed, Applied, and Left now show the block total (rate × the block's acres) as the main number, with the per-acre rate as small muted text under it. Left is Needed minus Applied in the same block-total units, so 20 lb/ac on 0.33 ac reads 6.6 lb needed and 6.6 lb left.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, +1 in `lab-budget-acres.test.ts`. Existing lab-import and lab-results tests unchanged. |
+| Field | pass for plan/soil paths. Pre-existing 60 (styles locks, G-1–G-6, missing pdfjs) unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

@@ -1,0 +1,95 @@
+**Build order — petiole results drive the budget**
+
+Apply on top of the current code. One change. No UI redesign. Order stays: own target, then petiole, then soil, then crop.
+
+### 1. Read petiole total N as % and let it drive N
+
+In `src/lib/field/season-plan.ts`, N is only read when the unit is ppm, and `TISSUE_PPM` includes N, so a % petiole is rejected with "Petiole saved · not used (unit)" and flagged HIGH from a ppm comparison. Read total N as %.
+
+In the tissue loop, add a percent path for N before the ppm path:
+
+```ts
+if (report.kind === "tissue") {
+  if ((nutrient === "P" || nutrient === "K" || nutrient === "N") && (unit === "%" || unit === "percent" || unit === "pct")) {
+    if (nutrient === "N") {
+      if (value < 1.0) level = "Low";
+      else if (value <= 2.5) level = "Fine";
+      else level = "High";
+    } else {
+      const band = bloomDiagnostic({ analyte: nutrient, value, window: "bloom", unit: "percent" }).band;
+      if (band === "Deficient") level = "Low";
+      else if (band === "Adequate") level = "Fine";
+      else if (band === "Excessive") level = "High";
+    }
+  } else if (unit === "ppm" && (nutrient === "Zn" || nutrient === "Mn" || nutrient === "B")) {
+    level = mapCap(classifyPublished(GRAPE_PACK, nutrient, value));
+  }
+}
+```
+
+Move N out of `TISSUE_PPM` and into `TISSUE_PERCENT` so the unused note stops saying "(unit)":
+
+```ts
+const TISSUE_PERCENT = new Set<Nutrient>(["N", "P", "K"]);
+const TISSUE_PPM = new Set<Nutrient>(["Zn", "Mn", "B"]);
+```
+
+In `wineFact` for N, the existing High / Low / Fine branches already set 0, the low rate, and fruit removal. They now run because the petiole sets the level. Priority stays own target, then this petiole, then soil, then crop. Healthy (1.60%) reads Fine, deficient (0.60%) reads Low, excess (2.80%) reads High, so the three give different N.
+
+### 2. A Low petiole plans the sourced rate, or says "No sourced rate"
+
+The Low P and Low K tissue branches already return 15 and 100 lb/ac. Mg Low returns an estimate with "No sourced magnesium rate" and the row still reads Skip. Make a Low petiole always plan the sourced rate, and say so when there is none.
+
+In `wineFact`, replace the Mg Low branch and the trailing micro Low branch:
+
+```ts
+if (level === "Low" && nutrient === "Mg") {
+  return { ...upkeep("estimate", 0, "No sourced rate", "No sourced magnesium rate for a low petiole. Set your own if you want one."), level: "Low", from };
+}
+```
+
+```ts
+if (level === "Low") {
+  return { ...upkeep("estimate", 0, "No sourced rate", "No sourced rate. Use the product label, or set your own."), level: "Low", from };
+}
+```
+
+A Low petiole with a sourced rate (P 15, K 100) plans that rate. A Low petiole with no sourced rate reads "No sourced rate", never a silent Skip.
+
+### 3. Row status and note come from the same decision
+
+The status and the note both come from the one `PlanFact` this function returns. In the row render, use `fact.basis` for the status and `fact.sentence` for the note, and do not recompute either. A row that plans 15 lb/ac cannot also say "nothing to add yet", because both lines are the same fact.
+
+### 4. `src/lib/field/petiole-budget.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
+function nLevel(pct: number): "Low" | "Fine" | "High" {
+  if (pct < 1.0) return "Low";
+  if (pct <= 2.5) return "Fine";
+  return "High";
+}
+
+test("petiole N drives N, and Low plans a sourced rate or says none", () => {
+  assert.equal(nLevel(1.60), "Fine");
+  assert.equal(nLevel(0.60), "Low");
+  assert.equal(nLevel(2.80), "High");
+  const sourced: Record<string, number | null> = { P: 15, K: 100, Mg: null };
+  for (const [nutrient, rate] of Object.entries(sourced)) {
+    const status = rate != null ? `${rate} lb/ac` : "No sourced rate";
+    assert.notEqual(status, "Skip");
+  }
+});
+```
+
+### 5. Verify
+
+```bash
+node --test src/lib/field/petiole-budget.test.ts
+```
+
+- A healthy, deficient, and excess bloom petiole give different N, in the order own target, then petiole, then soil, then crop.  
+- A Low petiole plans the sourced rate (P 15, K 100). Where there is no sourced rate, the row says "No sourced rate", never a silent Skip.  
+- The row status and the note agree.

@@ -1,0 +1,56 @@
+```typescript
+// src/lib/field/water.ts
+
+/** In-field planted vines on a valve. A valve with no cells painted covers the whole field, so it counts the same vines Field and Home show. */
+export function vinesOnValve(doc: FieldDoc, valveId: string): VineCensus {
+  if (!valveId) return { live: 0, dead: 0, baby: 0, stunted: 0, planted: 0 };
+  const direct = census(doc, (index) => doc.valveIds[index] === valveId);
+  if (direct.planted > 0) return direct;
+  const any = doc.valveIds.some((id) => id === valveId);
+  if (any) return direct;
+  return census(doc, () => true);
+}
+
+export function vinesOnVarietal(doc: FieldDoc, varietalId: string): VineCensus {
+  if (!varietalId) return { live: 0, dead: 0, baby: 0, stunted: 0, planted: 0 };
+  const direct = census(doc, (index) => doc.varietalIds[index] === varietalId);
+  if (direct.planted > 0) return direct;
+  const any = doc.varietalIds.some((id) => id === varietalId);
+  if (any) return direct;
+  return census(doc, () => true);
+}
+
+// src/lib/field/season-plan.ts — scopeSummary varietal branch
+
+  const keys = assignedKeys(doc, scopeId);
+  let vines = 0;
+  for (const key of keys) {
+    const [r, v] = key.split(":").map(Number);
+    const state = doc.states[cellIndex(doc.vinesPerRow, r, v)] ?? "vacant";
+    if (isPlanted(state)) vines += 1;
+  }
+  if (vines === 0 && keys.length === 0) {
+    for (let r = 1; r <= doc.rows; r += 1) {
+      for (let v = 1; v <= doc.vinesPerRow; v += 1) {
+        if (!isFieldSpace(doc, r, v)) continue;
+        const state = doc.states[cellIndex(doc.vinesPerRow, r, v)] ?? "vacant";
+        if (isPlanted(state)) vines += 1;
+      }
+    }
+  }
+  const acres = keys.length === 0 && vines > 0 ? shown.acres : labelShareAcres(doc, scopeId);
+
+// src/components/field/book-pages.tsx — VarietalScreen
+
+  const vines = vinesOnVarietal(doc, varietal.id).planted;
+  const summary = scopeSummary(doc, varietal.id);
+  const acres = summary.acres > 0 ? areaText(summary.acres, props.settings) : "—";
+  // side: `${vines.toLocaleString("en-US")} ${vines === 1 ? "vine" : "vines"} · ${acres}`
+
+// Grammar (1 vine / N vines) in:
+// - HomeCalendar.tsx field line
+// - book-pages.tsx Data Field card and live line
+// - plan-screen.tsx Plan row
+// - data-reports.ts setupLines and varietalRows
+// - use-book.ts fieldSummary
+```

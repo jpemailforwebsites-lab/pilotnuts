@@ -1,0 +1,28 @@
+High soil K now sets the budget to 0, even when a Fine petiole is present. Only a Low petiole still overrides.
+
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+-    // Soil alone sets P and K. High is ×0. Low is oxide build-up, plus removal when a yield is known. Mehlich has no cutoff, so no ppm.
+-    if ((nutrient === "P" || nutrient === "K") && from !== "tissue" && soilPpm != null && (yieldKnown || pkSoilClass(nutrient, soilPpm) === "Low")) {
++    // Soil alone sets P and K. High is ×0 even with a Fine petiole. A Low petiole still overrides (checked above).
++    if ((nutrient === "P" || nutrient === "K") && soilPpm != null && (pkSoilClass(nutrient, soilPpm) === "High" || (from !== "tissue" && (yieldKnown || pkSoilClass(nutrient, soilPpm) === "Low")))) {
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/pk-high-overrides-fine.test.ts
+@@ high soil K is 0 even when a yield is known
+```
+
+K 229 is High, so the planned K is 0 (existing ×0 rule) and the source is "test". The "default" tag and the "fine reading" sentence go away. A Low petiole still wins.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +2 in `pk-high-overrides-fine.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

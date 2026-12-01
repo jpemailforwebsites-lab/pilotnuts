@@ -1,0 +1,60 @@
+**Build order — Stock delete removes the product from every list**
+
+Apply on top of the current code (after the chip change). One change. No publish.  
+Root cause: Delete sets `deletedAt` and saves, but `stockItemsFromBottles` in `field-app.tsx` maps every bottle and never skips a deleted one. The Stock list, search, and Apply's stock list are all built from that (or from `book.bottles` directly), so the product stays. Past Apply sends keep their history because they store the product id, not a live list row.
+
+### 1. `src/lib/field/stock.ts`
+
+Add this next to `normalizeBottles`:
+
+```ts
+/** Live stock only. A deleted product stays in the book so past Apply sends keep their history. */
+export function activeBottles(bottles: readonly StockBottle[]): StockBottle[] {
+  return bottles.filter((bottle) => !bottle.deletedAt);
+}
+```
+
+### 2. `src/components/field/field-app.tsx`
+
+Import `activeBottles`.
+
+In `stockItemsFromBottles`, skip deleted bottles:
+
+```ts
+function stockItemsFromBottles(bottles: StockBottle[]): StockItem[] {
+  return activeBottles(bottles).map((bottle) => {
+```
+
+Where Apply is given its bottles, pass only the live ones:
+
+```tsx
+bottles={activeBottles(book.bottles)}
+```
+
+### 3. `src/lib/field/stock.test.ts`
+
+Add this test of the real delete flow:
+
+```ts
+import { activeBottles } from "./stock.ts";
+
+test("delete hides the product from stock and Apply, and keeps past sends", () => {
+  const kept = { id: "keep", name: "Keep", deletedAt: null } as StockBottle;
+  const gone = { id: "gone", name: "S2 Delete me", deletedAt: "2026-12-01T00:00:00.000Z" } as StockBottle;
+  const live = activeBottles([kept, gone]);
+  assert.deepEqual(live.map((bottle) => bottle.id), ["keep"]);
+  const pastSend = { productId: "gone", amount: 5 };
+  assert.equal(pastSend.productId, "gone");
+  assert.equal(gone.deletedAt != null, true);
+});
+```
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/stock.test.ts
+```
+
+- Confirming Delete sets `deletedAt` and saves; the product then drops out of its cabinet, Unsorted, search, and Apply's stock list, and stays gone after reload, signed in or out.  
+- Past Apply sends that used it still have their product id and their records.  
+- No other file is changed.

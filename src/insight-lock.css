@@ -1,0 +1,173 @@
+/* Insight lock: blur only the nutrient rows below Nitrogen. */
+
+.insight-blur-rows {
+  position: relative;
+  filter: blur(6px);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.insight-lock-wrap {
+  position: relative;
+}
+
+.insight-lock-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  background: #1a1f1a;
+  border: 1px solid #2e382e;
+  border-radius: 16px;
+  padding: 16px 20px 18px;
+  text-align: center;
+  min-width: 260px;
+  max-width: 320px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.insight-lock-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #eeece4;
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.insight-lock-icon {
+  font-size: 16px;
+}
+
+.insight-lock-btn {
+  display: block;
+  width: 100%;
+  background: #c4a574;
+  color: #0c0e0c;
+  border: none;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.insight-lock-btn:active {
+  background: #b89564;
+}
+
+/* Insight sign-up sheet */
+
+.insight-signup-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+}
+
+.insight-signup-sheet {
+  width: 100%;
+  background: #121410;
+  border-radius: 20px 20px 0 0;
+  padding: 12px 20px 28px;
+  color: #eeece4;
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.5);
+}
+
+.insight-signup-grab {
+  width: 36px;
+  height: 4px;
+  background: #3a403a;
+  border-radius: 2px;
+  margin: 0 auto 16px;
+}
+
+.insight-signup-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.insight-signup-head h2 {
+  margin: 0;
+  color: #c4a574;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.insight-signup-close {
+  background: none;
+  border: 0;
+  color: #eeece4;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.insight-signup-sub {
+  margin: 0 0 16px;
+  color: #c8d0c4;
+  font-size: 15px;
+}
+
+.insight-signup-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.insight-signup-opt {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  background: #1a1f1a;
+  border: 1px solid #2e382e;
+  border-radius: 14px;
+  padding: 12px 16px;
+  color: #eeece4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.insight-signup-opt div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.insight-signup-opt span {
+  font-size: 13px;
+  color: #a8b0a4;
+}
+
+.insight-signup-opt.is-selected {
+  border-color: #c4a574;
+}
+
+.insight-signup-btn {
+  width: 100%;
+  background: #c4a574;
+  color: #0c0e0c;
+  border: 0;
+  border-radius: 14px;
+  padding: 14px;
+  font-weight: 700;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.insight-signup-btn:active {
+  background: #b89564;
+}
+

@@ -1,0 +1,45 @@
+The unlock was only restored after the book fully settled, so a reload cleared it. It now reads the stored tick as soon as the user id is known.
+
+```diff
+--- a/src/components/field/field-app.tsx
++++ b/src/components/field/field-app.tsx
+   useEffect(() => {
+     if (farmPaid === true) {
+       setInsightUnlocked(true);
+       return;
+     }
++    const stored = readInsightUnlocked(userId);
++    if (userId && stored) {
++      setInsightUnlockedState(true);
++      return;
++    }
+     setInsightUnlockedState(
+       nextInsightUnlocked({
+         userId,
+         paidFlag: farmPaid,
+         loading: insightLoading,
+-        stored: readInsightUnlocked(userId),
++        stored,
+       }),
+     );
+   }, [userId, farmPaid, insightLoading]);
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/insight/unlock-reload.test.ts
+@@ insight unlock survives a reload
+@@ field-app restores the stored tick once the user is known
+```
+
+Once ticked, the unlock stays on after reload until the user unticks it. The Home checkbox, Plan, and Apply all read the same flag.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, unchanged. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass, +2 in `unlock-reload.test.ts` |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

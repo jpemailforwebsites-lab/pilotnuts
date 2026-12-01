@@ -1,0 +1,55 @@
+**Build order — Receive sheet sits above the nav**
+
+Apply on top of the current code. One change. No publish.  
+The "Receive into" panel is pinned to the screen bottom with `alignItems: "flex-end"` and no bottom offset, so it slides under the bottom nav. The app's other sheets (`.cab-sheet`) sit above the nav. Reuse that.
+
+### 1. `src/components/field/field-app.tsx`
+
+Replace the inline Receive into panel with the shared sheet class:
+
+```tsx
+{receivePick ? (
+  <div role="dialog" aria-modal="true" aria-label="Choose a product" style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(8,10,8,0.72)" }} onClick={() => setReceivePick(false)}>
+    <div className="cab-sheet" onClick={(event) => event.stopPropagation()} style={{ padding: 16 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h2 style={{ margin: 0, fontSize: 20 }}>Receive into</h2>
+        <button type="button" aria-label="Close" onClick={() => setReceivePick(false)} style={{ background: "none", border: "none", color: "#eeece4", fontSize: 20 }}>×</button>
+      </div>
+      <button type="button" onClick={() => { setReceivePick(false); setReceiveNew(true); }} style={{ width: "100%", textAlign: "left", background: "#e0b84c", color: "#0b100c", border: "none", borderRadius: 10, padding: 12, marginTop: 12, fontWeight: 700 }}>New product</button>
+      {homeItems.length === 0 ? <p style={{ color: "#9caf88", margin: "12px 0 0" }}>No product yet. New product asks for name, unit, route, and analysis.</p> : (
+        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+          {homeItems.map((item) => (
+            <li key={item.id}>
+              <button type="button" onClick={() => { setReceivePick(false); setReceiveProductId(item.productId); }} style={{ width: "100%", textAlign: "left", background: "transparent", color: "#C4A035", border: "1px solid #2a2a28", borderRadius: 10, padding: 12, marginTop: 8 }}>{item.name}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  </div>
+) : null}
+```
+
+`.cab-sheet` already sets `bottom: calc(var(--tabbar-h, 64px) + var(--safe-bottom, 0px))` and a matching max-height, so the panel sits fully above the nav with normal padding and nothing cut off at 390px.
+
+### 2. `src/lib/field/stock-ui.test.ts`
+
+Add:
+
+```ts
+test("Receive into sits above the bottom nav", () => {
+  const app = readFileSync(new URL("../../components/field/field-app.tsx", import.meta.url), "utf8");
+  const receive = app.slice(app.indexOf("Receive into"), app.indexOf("Receive into") + 400);
+  assert.match(receive, /cab-sheet/);
+  assert.doesNotMatch(receive, /alignItems:\s*"flex-end"/);
+});
+```
+
+### 3. Verify
+
+```bash
+node --test src/lib/field/stock-ui.test.ts
+```
+
+- Tapping + Receive or + Receive a product opens "Receive into" fully above the bottom nav, with normal padding, nothing cut off at 390px.  
+- Nothing else changes.

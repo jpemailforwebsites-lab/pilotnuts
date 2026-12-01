@@ -1,0 +1,59 @@
+Every Plan and Apply data prompt now opens the existing Varietal setup page, on the right segment. The old Yield pop-up is gone.
+
+**Routing**
+
+| Prompt | Opens |
+|---|---|
+| Add last season's yield, Yield card, Vigor card | Varietal setup · Crop |
+| Soil card, Petiole card, "Add a bloom petiole" | Varietal setup · Tests |
+
+If several varietals are missing data, it opens the first missing one.
+
+```diff
+--- a/src/components/field/field-app.tsx
++++ b/src/components/field/field-app.tsx
+-onOpenVarietal={(id) => { setOpenRoute({ name: "varietal", id, seg: "details" }); ... }}
++onOpenVarietal={(id, seg) => { setOpenRoute({ name: "varietal", id, seg: seg ?? "details" }); ... }}
+```
+
+```diff
+--- a/src/components/field/plan-screen.tsx
++++ b/src/components/field/plan-screen.tsx
+-  onOpenVarietal?: (id: string) => void;
++  onOpenVarietal?: (id: string, seg?: "crop" | "tests") => void;
+...
+-onYield={() => { ... setSheet("yield"); }}
++onYield={() => { const missing = missingYields(...); if (id) props.onOpenVarietal?.(id, "crop"); }}
+-onSoil={() => { ... setSheet("soil"); }}
++onSoil={() => { if (id) props.onOpenVarietal?.(id, "tests"); }}
+-onPetiole={() => { ... setSheet("petiole"); }}
++onPetiole={() => { if (id) props.onOpenVarietal?.(id, "tests"); }}
+```
+
+```diff
+--- a/src/components/apply/FoliarBudget.tsx
++++ b/src/components/apply/FoliarBudget.tsx
+-{ask ? <button ... onClick={() => setYieldOpen(true)}>{ask}</button> : null}
++{ask ? <button ... onClick={() => { const missing = missingYields(...); if (id) props.onOpenVarietal?.(id, "crop"); }}>{ask}</button> : null}
+-<YieldSheet ... />
+```
+
+**Tests**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/data-prompt-routing.test.ts
+@@ Plan data prompts open the Varietal setup page with the right segment
+@@ Apply yield prompt opens the Varietal setup page
+@@ field-app passes the segment to the varietal route
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +3 in `data-prompt-routing.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

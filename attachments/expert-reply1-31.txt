@@ -1,0 +1,41 @@
+A whole-field send now writes one log per varietal, each at the same lb/ac.
+
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+-  const allocation = input.varietalIds.length === 0 ? { ok: true as const, shares: undefined } : allocationFor(input.doc, input.varietalIds);
+-  ...
+-  const scopeVarietal = input.varietalIds.length === 1 ? input.varietalIds[0]! : "";
++  // A whole-field send writes one log per varietal, each at the same lb/ac.
++  const wholeField = input.varietalIds.length === 0;
++  const varietals = wholeField
++    ? activeVarietals(input.doc).filter((item) => scopeSummary(input.doc, item.id).acres > 0).map((item) => item.id)
++    : [...input.varietalIds];
++  ...
++  const targets = wholeField && varietals.length > 0 ? varietals : [scopeVarietal];
++  for (const vid of targets) {
++    const fraction = share?.share ?? (vid ? 0 : 1);
++    // shareNutrients = line.nutrients × fraction
++    // one log per varietal, same lbNPerAcre
++  }
+```
+
+2.5 lb of 12% N (0.30 lb N) on a 0.475 ac field is 0.63 lb/ac. Each varietal gets a log with its share of the pounds and that same rate. Plan, Apply, and Data all read those per-varietal logs, so all three show +0.63. A field with no varietal keeps one field log.
+
+**Test**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/whole-field-send.test.ts
+@@ whole-field send writes one log per varietal at the same lb/ac
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `whole-field-send.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

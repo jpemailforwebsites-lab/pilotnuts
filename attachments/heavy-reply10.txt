@@ -1,0 +1,102 @@
+**Build order — fix 7: name-value cross-check, tested on real PDFs**
+
+Apply on top of the current code (fix 6 live).  
+Keep every other part of fix 5 and fix 6. No lab names.
+
+### 1. `src/lib/field/lab-read.ts`
+
+**Bump the cache version:**
+
+```ts
+const READER_VERSION = "2026-12-01-vision6";
+```
+
+**Replace the stacked block in `provenLocalRead`** with this. Depth and tissue are unchanged.
+
+```ts
+const stacked = parseStackedTable(rows);
+if (!(stacked.length && stacked.every((s) => s.nutrients.length >= 16))) return null;
+if (detectLayout(rows) !== "table") return null;
+const clean = parseCleanTable(rows);
+if (clean.length !== stacked.length) return null;
+const main = new Set(["P", "K", "Ca", "Mg", "Na", "S", "Zn", "Mn", "Fe", "Cu", "B"]);
+const same = (a: string, b: string) => {
+  const na = numberIn(a), nb = numberIn(b);
+  return na === nb || (na !== "" && nb !== "" && parseFloat(na) === parseFloat(nb));
+};
+for (let i = 0; i < stacked.length; i += 1) {
+  for (const field of main) {
+    const left = stacked[i]!.nutrients.find((n) => n.field === field);
+    const right = clean[i]!.nutrients.find((n) => n.field === field);
+    if (!left || !right) continue;
+    if (!same(left.value, right.value)) return null;
+  }
+}
+const named = parseNameValue(rows);
+if (named.length && named[0]!.nutrients.length) {
+  for (const field of main) {
+    const left = stacked[0]!.nutrients.find((n) => n.field === field);
+    const right = named[0]!.nutrients.find((n) => n.field === field);
+    if (!left || !right) continue;
+    if (!same(left.value, right.value)) return null;
+  }
+}
+const read = normalizeLabRead({ samples: stacked }, kind);
+if (!read.samples.length || read.samples.some((sample) => sample.fields.length < 16)) return null;
+const unitful = read.samples.every((sample) =>
+  sample.fields.filter((f) => main.has(f.field) && f.unit.trim()).length >= 4,
+);
+if (!unitful) return null;
+return localReadPassesGate(read) ? read : null;
+```
+
+A name-value report has the correct value next to the name. If that differs from the stacked result, it returns null and goes to vision. A true stacked table has no left-name / right-value pairs, so `parseNameValue` is empty or agrees, and it stays local.
+
+### 2. `src/lib/field/lab-read.server.ts`
+
+Bump the same version:
+
+```ts
+const READER_VERSION = "2026-12-01-vision6";
+```
+
+### 3. `src/lib/field/lab-read.test.ts`
+
+Import `provenLocalRead` and `extractLabLayout`. Add this test. It loads the real PDFs through the same path the live app uses.
+
+```ts
+import { readdirSync } from "node:fs";
+import { extractLabLayout } from "./soil-pdf.ts";
+
+test("real PDFs: name-value goes to vision, Ward stays local", async () => {
+  const dir = new URL("./fixtures/labs/", import.meta.url);
+  const fgl = await extractLabLayout(readFileSync(new URL("fgl-landscape-soil.pdf", dir)));
+  assert.equal(provenLocalRead(fgl.items, "soil"), null, "FGL must go to vision");
+
+  for (const name of ["lab1.pdf", "lab2.pdf", "lab3.pdf", "lab4.pdf"]) {
+    const ward = await extractLabLayout(readFileSync(new URL(name, dir)));
+    assert.ok(provenLocalRead(ward.items, "soil"), `${name} stays local`);
+  }
+
+  const rest = readdirSync(dir).filter((f) => f.endsWith(".pdf") && !/^lab[1-4]\.pdf$/.test(f) && f !== "fgl-landscape-soil.pdf");
+  for (const name of rest) {
+    const laid = await extractLabLayout(readFileSync(new URL(name, dir)));
+    provenLocalRead(laid.items, "soil");
+  }
+});
+```
+
+The FGL PDF is already in `src/lib/field/fixtures/labs/`. The Ward PDFs are `lab1.pdf` through `lab4.pdf` in the same folder. If either is missing, copy it from the attached `labs.zip` into that folder before running.
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- The new test passes: real FGL returns null, real Ward (`lab1`–`lab4`) stays local.  
+- Agvise depth and Agro-One tissue still read locally.  
+- No other files or functions are changed.

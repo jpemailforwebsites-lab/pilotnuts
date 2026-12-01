@@ -1,0 +1,63 @@
+/* RESTORE-STOCK-CSS — Stock screen (sk-*) rules restored from the old live build
+ * Source: lasa11.grok.me styles-DixqEFwF.css (crawl 2026-11-01). Declarations copied verbatim; no values changed.
+ * Shared selector lists trimmed to their sk-* parts (original list in "was:").
+ * Classes Soil also renders (.sk-note .sk-pill) are scoped to .sk-page.
+ * Lives in its own file (src/restore-stock.css); not part of src/styles.css. */
+/* was: .fk-page,.dt-page,.sl-page,.sk-page */
+.sk-page { flex-direction:column; min-height:0; display:flex; }
+/* was: .fk-top h1,.dt-top h1,.sl-top h1,.sk-top h1 */
+.sk-top h1 { color:#e0b84c; font:600 34px/1.1 var(--font-serif,Georgia, serif); margin:0; }
+/* was: .dt-top,.sl-top,.fk-top,.sk-top */
+.sk-top { align-items:baseline; gap:10px; padding:8px 16px 0; display:flex; }
+/* was: .sl-top span,.sk-top span */
+.sk-top span { color:#c8c0ae; font:600 16px/1.2 var(--font-ui); }
+/* was: .fk-page .fx-body,.dt-page .fx-body,.sl-page .fx-body,.sk-page .fx-body */
+.sk-page .fx-body { flex-direction:column; gap:12px; padding:8px 16px 24px; display:flex; }
+/* was: .sk-pill */
+.sk-page .sk-pill { color:#c8c0ae; min-height:28px; font:600 12px/1 var(--font-ui); border:1px dashed #6a6456; border-radius:999px; align-items:center; padding:0 10px; display:inline-flex; }
+/* was: .sk-add,.sk-filters button,.sk-search input,.sk-card,.sk-path */
+.sk-add, .sk-filters button, .sk-search input, .sk-card, .sk-path { color:#f4f0e6; background:#121812; border:1px solid #2c382e; }
+/* was: .sk-add,.sk-filters button */
+.sk-add, .sk-filters button { min-height:44px; font:700 14px/1 var(--font-ui); border-radius:999px; padding:0 14px; }
+.sk-add { color:#e0b84c; background:0 0; border-color:#e0b84c; }
+.sk-filters { gap:8px; display:flex; }
+.sk-filters button[aria-pressed=true] { color:#1a1408; background:#e0b84c; border-color:#e0b84c; }
+.sk-search { border:1px solid #3a4034; border-radius:14px; align-items:center; gap:8px; min-height:48px; padding:0 12px; display:flex; }
+.sk-search input { color:#f4f0e6; min-height:44px; font:600 16px/1 var(--font-ui); background:0 0; border:0; flex:1; }
+.sk-card { text-align:left; border-radius:16px; gap:12px; width:100%; padding:10px; display:flex; }
+.sk-card-copy { flex-direction:column; flex:1; gap:4px; min-width:0; display:flex; }
+.sk-name { align-items:center; gap:8px; display:flex; }
+.sk-name b { font:700 16px/1.2 var(--font-ui); }
+.sk-name em { margin:0; }
+/* was: .sk-name em,.sk-line,.sk-empty */
+.sk-name em, .sk-line, .sk-empty { color:#c8c0ae; font:500 14px/1.3 var(--font-ui); font-style:normal; }
+.sk-thumb { object-fit:cover; background:#1a2218; border-radius:14px; flex:none; place-items:center; width:56px; height:56px; display:grid; overflow:hidden; }
+.sk-thumb.lg { width:72px; height:72px; }
+.sk-photo { color:#8a8478; background:#242820; border:1px solid #3a4034; }
+.sk-photo svg { display:block; }
+.sk-amt { color:#f4f0e6; font:600 14px/1 var(--font-ui); align-items:center; gap:8px; display:flex; }
+/* was: .sk-bar,.sk-remain */
+.sk-bar, .sk-remain { background:#1a221c; border-radius:99px; flex:1; min-width:48px; height:4px; display:block; overflow:hidden; }
+/* was: .sk-bar i,.sk-remain i */
+.sk-bar i, .sk-remain i { background:#3e9a62; height:100%; display:block; }
+/* was: .sk-bar.is-low i,.sk-remain i.is-low */
+.sk-bar.is-low i, .sk-remain i.is-low { background:#e0b84c; }
+.sk-hint { color:#c8c0ae; font:500 13px/1.3 var(--font-ui); }
+.sk-total { color:#c8c0ae; font:600 14px/1.3 var(--font-ui); margin:0; }
+/* was: .sk-paths,.sk-matches */
+.sk-paths, .sk-matches { flex-direction:column; gap:8px; display:flex; }
+/* was: .sk-path,.sk-match */
+.sk-path, .sk-match { text-align:left; border-radius:14px; align-items:center; gap:10px; width:100%; min-height:56px; padding:8px 12px; display:flex; }
+.sk-confirm-head { align-items:center; gap:12px; display:flex; }
+/* was: .sk-split,.sk-units */
+.sk-split, .sk-units { flex-wrap:wrap; gap:8px; display:flex; }
+/* was: .sk-field,.sk-split label,.sk-units button */
+.sk-field, .sk-split label, .sk-units button { min-height:48px; }
+/* was: .sk-note */
+.sk-page .sk-note { color:#c8c0ae; font:500 14px/1.35 var(--font-ui); margin:0; }
+.sk-pills { flex-wrap:wrap; gap:6px; display:flex; }
+.sk-pills span { color:#f4f0e6; min-height:28px; font:700 13px/1 var(--font-ui); background:#1c2418; border-radius:999px; padding:4px 8px; }
+.sk-log { flex-direction:column; gap:6px; display:flex; }
+.sk-actions { gap:8px; display:flex; }
+/* was: .sk-actions button,.sk-edit,.sk-adjust */
+.sk-actions button, .sk-edit, .sk-adjust { min-height:48px; }

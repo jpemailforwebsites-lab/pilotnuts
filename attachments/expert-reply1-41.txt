@@ -1,0 +1,62 @@
+**Build order — STEP 1 only**  
+`numberIn` must handle decimal commas the same way `numberOf` does.  
+Touch only the two files below. Do not change any other function, threshold, layout logic, or call site.
+
+### 1. `src/lib/field/lab-read.ts`
+
+Replace the existing `numberIn` function (currently around line 546) with this version.  
+It uses the identical decimal-comma / thousands decision as `numberOf` (`\d{1,2}` after the comma → decimal; otherwise strip commas) and the same sign / leading-decimal handling.
+
+```ts
+export function numberIn(text: string): string {
+  const raw = text.replace(/\s/g, "");
+  const signMatch = raw.match(/^([<>])?(.*)$/);
+  const sign = signMatch?.[1] ?? "";
+  let body = signMatch?.[2] ?? raw;
+  if (/^\d+,\d{1,2}$/.test(body) && !body.includes(".")) body = body.replace(",", ".");
+  else body = body.replace(/,/g, "");
+  const match = body.match(/^(\d+(?:\.\d+)?|\.\d+)$/);
+  if (!match) return "";
+  const digits = match[1]!.startsWith(".") ? `0${match[1]}` : match[1]!;
+  return `${sign}${digits}`;
+}
+```
+
+(The `export` is only so the unit test can reach it. No other callers change.)
+
+### 2. `src/lib/field/lab-read.test.ts`
+
+Add this test at the end of the file (after the existing “decimal commas are read as decimals…” test is fine).  
+Import `numberIn` in the existing import line at the top of the file.
+
+```ts
+import { attachPrintedRanges, cachedLabRead, combineLabReads, hashLabPdf, normalizeLabRead, numberIn, pageImages, rememberLabRead } from "./lab-read.ts";
+
+// … existing tests …
+
+test("numberIn treats decimal commas the same way numberOf does", () => {
+  assert.equal(numberIn("5,2"), "5.2");
+  assert.equal(numberIn("6,28"), "6.28");
+  assert.equal(numberIn("94,6"), "94.6");
+  assert.equal(numberIn("1,200"), "1200");
+  assert.equal(numberIn("1,200.5"), "1200.5");
+  assert.equal(numberIn("7.8"), "7.8");
+  assert.equal(numberIn(".51"), "0.51");
+  assert.equal(numberIn("<5,2"), "<5.2");
+  assert.equal(numberIn("<0.1"), "<0.1");
+  assert.equal(numberIn("  5,2  "), "5.2");
+  assert.equal(numberIn(""), "");
+  assert.equal(numberIn("ppm"), "");
+  assert.equal(numberIn("low"), "");
+});
+```
+
+### 3. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+```
+
+The new test must pass. The existing “decimal commas are read as decimals, thousands stay thousands” test must still pass. No other files are modified.
+
+That is the complete STEP 1 change.

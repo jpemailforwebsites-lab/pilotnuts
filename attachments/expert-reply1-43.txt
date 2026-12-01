@@ -1,0 +1,115 @@
+**Build order — STEP 3 only**  
+Rewrite `parseCleanTable` so it uses only the single header row’s exact x-columns, never matches a left-side sample number into pH, and keeps only units that are printed (on the value or in the header).  
+Do not change `detectLayout`, `parseNameValue`, `chooseSoilSamples`, `parseStackedTable`, `parseDepthRows`, tissue parsing, or any other function. Ward, Agvise depth, and Agro-One tissue stay on their existing paths.
+
+### 1. `src/lib/field/lab-read.ts`
+
+Export `parseCleanTable` and replace the whole function with this version:
+
+```ts
+export function parseCleanTable(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const headerRows = rows.filter((row) => {
+    const names = row.items.filter((item) => {
+      const field = fieldFromText(item.str);
+      return field && !field.startsWith("Base sat");
+    });
+    const nums = row.items.filter((item) => numberIn(item.str));
+    return names.length >= 3 && nums.length < names.length / 2;
+  });
+  if (headerRows.length !== 1) return [];
+  const header = headerRows[0]!;
+  const cols = header.items
+    .filter((item) => {
+      const field = fieldFromText(item.str);
+      return field && !field.startsWith("Base sat");
+    })
+    .map((item) => ({ x: item.x, field: fieldFromText(item.str)!, unit: unitOf(item.str) }))
+    .sort((a, b) => a.x - b.x);
+  if (cols.length < 3) return [];
+
+  const firstColX = cols[0]!.x;
+  const found: { y: number; label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] = [];
+  for (const data of rows) {
+    if (data.y === header.y) continue;
+    const labelItem = data.items.find((item) => item.x < firstColX - 8 && !numberIn(item.str) && !isUnitToken(item.str));
+    const label = labelItem?.str.trim() || "";
+    const nutrients: { field: string; value: string; unit: string; method: string }[] = [];
+    const used = new Set<PosItem>();
+    for (const col of cols) {
+      const candidates = data.items
+        .filter((item) => !used.has(item) && numberIn(item.str) && !DEPTH_RE.test(item.str) && Math.abs(item.x - col.x) < 16)
+        .sort((a, b) => Math.abs(a.x - col.x) - Math.abs(b.x - col.x));
+      if (!candidates.length) continue;
+      // Never let a leftmost 1-2 digit sample number become pH
+      const hit = candidates.find((item) => !(col.field === "pH" && /^\d{1,2}$/.test(item.str.trim()) && item.x < 100));
+      if (!hit) continue;
+      used.add(hit);
+      const unit = unitOf(hit.str) || col.unit || "";
+      nutrients.push({ field: col.field, value: numberIn(hit.str), unit, method: "" });
+    }
+    if (nutrients.length >= 3) found.push({ y: data.y, label, nutrients });
+  }
+  found.sort((a, b) => a.y - b.y);
+  return found.map(({ label, nutrients }) => ({ label, nutrients }));
+}
+```
+
+### 2. `src/lib/field/lab-read.test.ts`
+
+Import `parseCleanTable` and add this test:
+
+```ts
+test("parseCleanTable uses only the header columns, keeps printed units, and ignores sample numbers as pH", () => {
+  const rows = [
+    { y: 100, items: [
+      { str: "Sample", x: 10, y: 100 },
+      { str: "pH", x: 60, y: 100 },
+      { str: "P ppm", x: 110, y: 100 },
+      { str: "K ppm", x: 160, y: 100 },
+      { str: "Ca ppm", x: 210, y: 100 },
+    ]},
+    { y: 130, items: [
+      { str: "1", x: 12, y: 130 },
+      { str: "7.8", x: 62, y: 130 },
+      { str: "5.1", x: 112, y: 130 },
+      { str: "229", x: 162, y: 130 },
+      { str: "4566", x: 212, y: 130 },
+    ]},
+    { y: 155, items: [
+      { str: "2", x: 12, y: 155 },
+      { str: "8.1", x: 61, y: 155 },
+      { str: "4.8", x: 111, y: 155 },
+      { str: "277", x: 161, y: 155 },
+      { str: "3387", x: 211, y: 155 },
+    ]},
+  ];
+  const samples = parseCleanTable(rows);
+  assert.equal(samples.length, 2);
+  assert.equal(samples[0]!.label, "1");
+  assert.equal(samples[1]!.label, "2");
+  const first = samples[0]!.nutrients;
+  assert.equal(first.find((n) => n.field === "pH")?.value, "7.8");
+  assert.equal(first.find((n) => n.field === "pH")?.unit, "");
+  assert.equal(first.find((n) => n.field === "P")?.value, "5.1");
+  assert.equal(first.find((n) => n.field === "P")?.unit, "ppm");
+  assert.equal(first.find((n) => n.field === "K")?.value, "229");
+  assert.equal(first.find((n) => n.field === "K")?.unit, "ppm");
+  assert.equal(first.find((n) => n.field === "Ca")?.value, "4566");
+  assert.equal(first.find((n) => n.field === "Ca")?.unit, "ppm");
+  // sample number must not appear as a nutrient
+  assert.ok(!first.some((n) => n.value === "1"));
+});
+```
+
+### 3. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- The new `parseCleanTable` test must pass.  
+- Ward, Agvise depth, and Agro-One tissue tests must still pass.  
+- No other files or functions are modified.

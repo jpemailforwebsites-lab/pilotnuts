@@ -1,0 +1,119 @@
+**Build order — Stock UI matches the mocks**
+
+Apply on top of the current code. One change. No publish.  
+Reuse the app's existing styles. Change nothing else.
+
+### 1. `src/components/stock/StockCabinets.tsx`
+
+**Full cabinet name in the header.** The cabinet page title is cut to "Bar…" / "Cell…". Where the open cabinet name is rendered in the header, show it in full. Remove any `overflow: hidden`, `text-overflow: ellipsis`, or fixed max-width on that title.
+
+```tsx
+<h1 className="cab-title">{open.name}</h1>
+```
+
+```css
+.cab-title { overflow: visible; text-overflow: unset; max-width: none; white-space: normal; }
+```
+
+**Home tiles: nothing cut off, proper spacing.** A long name ends in an ellipsis, and "1 new" runs into "Sort into a cabinet". Let the name wrap, and put a space between the count and the subtitle.
+
+```tsx
+<button type="button" className="cab-card" onClick={() => setOpenId("unsorted")}>
+  <b>Unsorted</b>
+  <span className="cab-count">{unsorted.length} new</span>
+  <small>Sort into a cabinet</small>
+</button>
+```
+
+```css
+.cab-card b { display: block; overflow: visible; text-overflow: unset; white-space: normal; word-break: break-word; }
+.cab-count { display: block; margin-bottom: 2px; }
+.cab-card small { display: block; }
+```
+
+### 2. `src/components/stock/ProductLotsSheet.tsx`
+
+**History to 2 decimals.** Every used amount rounds to 2 decimals. `0.353846 lb N` becomes `0.35 lb N`.
+
+Where the used nutrient text is built:
+
+```tsx
+const rounded = Number.isFinite(Number(send.amountLabel))
+  ? Number(send.amountLabel).toFixed(2)
+  : send.amountLabel;
+```
+
+And for the nutrient line, round each number before joining:
+
+```tsx
+function roundNutrient(text: string): string {
+  return text.replace(/(\d+\.\d{3,})/g, (match) => Number(match).toFixed(2));
+}
+```
+
+Use `roundNutrient(nutrients)` where the used nutrient text is rendered.
+
+**Adjust qty opens a quantity sheet, not Edit.** Replace the Adjust qty button's `onClick` so it opens a new sheet instead of `setEditing(true)`.
+
+```tsx
+const [adjust, setAdjust] = useState(false);
+const [qty, setQty] = useState("");
+const [reason, setReason] = useState("");
+```
+
+```tsx
+<button type="button" onClick={() => { setQty(""); setReason(""); setAdjust(true); }}>Adjust qty</button>
+```
+
+```tsx
+{adjust ? (
+  <div role="dialog" aria-label="Adjust quantity" className="sheet-clear" onClick={() => setAdjust(false)}>
+    <div onClick={(event) => event.stopPropagation()} className="sheet-panel">
+      <h2>Adjust qty</h2>
+      <label>New on-hand amount
+        <input inputMode="decimal" value={qty} onChange={(event) => setQty(event.target.value)} />
+      </label>
+      <label>Reason
+        <input value={reason} onChange={(event) => setReason(event.target.value)} />
+      </label>
+      <button type="button" className="is-apply" onClick={() => {
+        const next = Number(qty);
+        if (!Number.isFinite(next) || next < 0) return;
+        onAdjust?.(next, reason.trim());
+        setAdjust(false);
+      }}>Save</button>
+    </div>
+  </div>
+) : null}
+```
+
+Add `onAdjust?: (amount: number, reason: string) => void` to the sheet props. In `field-app.tsx`, pass it so it writes a movement (the same shape the ledger already uses for a manual adjust) and saves. That survives a reload because it is a stored movement, and it appears in the used history.
+
+### 3. `src/lib/field/stock-ui.test.ts`
+
+Add to the existing test, or a new one:
+
+```ts
+test("Stock matches the mocks: full name, spacing, rounded history, adjust qty", () => {
+  const home = readFileSync(new URL("../../components/stock/StockCabinets.tsx", import.meta.url), "utf8");
+  const sheet = readFileSync(new URL("../../components/stock/ProductLotsSheet.tsx", import.meta.url), "utf8");
+  assert.match(home, /className="cab-title"/);
+  assert.match(home, /white-space: normal/);
+  assert.match(sheet, /toFixed\(2\)/);
+  assert.match(sheet, /setAdjust\(true\)/);
+  assert.doesNotMatch(sheet, /Adjust qty[\s\S]{0,40}setEditing\(true\)/);
+});
+```
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/stock-ui.test.ts
+node --test src/lib/field/stock.test.ts
+```
+
+- The cabinet header shows the full name.  
+- Home tiles wrap long names and keep a space between the count and the subtitle.  
+- Every history amount is 2 decimals.  
+- Adjust qty opens a quantity sheet with a reason, saves a movement, and survives a reload.  
+- Nothing else changes.

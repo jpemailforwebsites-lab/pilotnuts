@@ -1,0 +1,18 @@
+Math A — Plan and Apply show the same numbers
+
+Lab      77 tests, 77 pass, 0 fail, exit 0
+Field    1321 tests, 1290 pass, 31 fail, exit 1
+Insight  14 tests, 14 pass, 0 fail, exit 0
+Scripts  199 tests, 190 pass, 9 fail, exit 1
+Offline  4 tests, 4 pass, 0 fail, exit 0
+tsc      exit 0
+build    exit 0
+
+Applied prints when an amount was sent, including a Skip row.
+Export and nitrogen left use 2 decimals (0.36/0.14 → 2.57 lb/ac).
+Whole-field header uses sharesOf (57%/43%).
+Plan and Apply Left read seasonTable leftLb.
+formattedExceeds is false when planned is 0.
+Send blocks a load over on hand and a negative load.
+Spray summary counts real spray events and send rows.
+Stage popup does not say Spray now on a Skip row.

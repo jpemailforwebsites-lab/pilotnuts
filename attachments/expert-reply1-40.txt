@@ -1,0 +1,46 @@
+```css
+/* src/styles.css — onboarding buttons match the approved mock width */
+.ob-body { text-align: center; width: 100%; max-width: 440px; }
+.ob-btn { display: block; width: 100%; margin: 0 0 12px; padding: 18px 24px; background: transparent; border: 1px solid #C9A227; border-radius: 16px; color: #C9A227; font-size: 18px; font-weight: 600; }
+```
+
+```typescript
+// src/lib/field/agenda.ts — labor on the calendar as Target · Type · Hours · Notes
+for (const entry of doc.labor) {
+  if (entry.deletedAt || entry.date !== date) continue;
+  const target = entry.varietalId ? (doc.varietals.find((v) => v.id === entry.varietalId)?.name || "Varietal") : "Whole field";
+  const type = LABOR_CATEGORY_LABEL[laborCategory(entry, doc.projects)] || "Labor";
+  const hours = `${entry.hours} h`;
+  const notes = entry.note?.trim() || "";
+  push(items, {
+    id: `labor:${entry.id}`,
+    date,
+    time: "",
+    kind: "labor",
+    title: target,
+    detail: [type, hours, notes].filter(Boolean).join(" · "),
+  });
+}
+
+// src/components/field/focus.tsx — board shows posted labor, not "Nothing on the board"
+{projects.length === 0 && problems.length === 0 && doc.labor.filter((e) => !e.deletedAt).length === 0 ? (
+  <p className="hb-empty">Nothing on the board. Tap + to post labor, an issue, or a project.</p>
+) : null}
+{doc.labor.filter((e) => !e.deletedAt).length > 0 ? (
+  <div className="hb-issues">
+    <p className="hb-k">Labor · <b>{doc.labor.filter((e) => !e.deletedAt).length}</b></p>
+    {doc.labor.filter((e) => !e.deletedAt).slice(0, 5).map((entry) => {
+      const target = entry.varietalId ? (doc.varietals.find((v) => v.id === entry.varietalId)?.name || "Varietal") : "Whole field";
+      const type = LABOR_CATEGORY_LABEL[laborCategory(entry, doc.projects)] || "Labor";
+      return (
+        <div key={entry.id} className="hb-issue-row">
+          <span>
+            <b>{entry.date.slice(5)} · {target}</b>
+            <small>{type} · {entry.hours} h{entry.note?.trim() ? ` · ${entry.note.trim()}` : ""}</small>
+          </span>
+        </div>
+      );
+    })}
+  </div>
+) : null}
+```

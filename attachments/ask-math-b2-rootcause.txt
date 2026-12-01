@@ -1,0 +1,5 @@
+Math B2 failed live twice. Please analyze the ROOT CAUSE before fixing, then give one complete corrected build order for the Build chat.
+Live now (index-CZMjzCmY.js), new field, soil Zn 0.21, Mn 6, B 0.32, Fe 4.2, petiole Zn 12, Mn 15 ppm:
+- Plan: Zn 4.5, Mn 2.5 (but 2.5 is a lb/100 gal rate printed in the lb/ac column), B and Fe "No sourced rate". With soil only, Mn says "Petiole says Low".
+- Apply Foliar at Bloom: Zn 1,653 g/ac (3.6 lb), Mn 919 g/ac (2.0 lb), B "Skip - Open", Fe "Skip - Caution".
+So Plan and Apply compute micronutrient amounts separately and disagree. Find why, and make ONE source of truth: Apply shows exactly the Plan amount in the same unit, the Mn rate is labeled per 100 gal (or converted only with a real stored spray volume), the note names the real source (soil or petiole), and B and Fe say "No sourced rate" on Apply too.

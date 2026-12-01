@@ -1,0 +1,650 @@
+{
+  "version": 1,
+  "principles": {
+    "crop_agnostic_slots": true,
+    "max_broadcast_amendments": 2,
+    "fertigation_outputs_nutrient_only": true,
+    "never_invent_rates": true
+  },
+  "allowed_broadcast": [
+    "compost",
+    "cover_crop",
+    "mulch",
+    "lime",
+    "gypsum",
+    "sulfur",
+    "manure",
+    "biochar"
+  ],
+  "conflict_resolution": [
+    "evaluate_matching_triggers",
+    "apply_blockers",
+    "split_fertigation_channel",
+    "drop_gate_rules_amendment_none",
+    "sort_broadcast_by_priority_asc",
+    "dedupe_amendment_keep_best_priority",
+    "enforce_mutex_pairs",
+    "take_top_2_broadcast",
+    "attach_practice_flags",
+    "apply_perennial_placement"
+  ],
+  "mutex_pairs": [
+    [
+      "lime",
+      "sulfur"
+    ],
+    [
+      "compost",
+      "manure"
+    ]
+  ],
+  "practice_flags_not_counted": [
+    "leach_with_drainage",
+    "deep_tillage_when_dry",
+    "tile_drainage"
+  ],
+  "tie_break": "chemistry reclaim (sodic/saline/pH) before texture/OM builders; cover_crop before biochar; never add a third broadcast after the cap is full",
+  "crop_pack_refs": {
+    "pH_min": "crop.pH.min",
+    "pH_max": "crop.pH.max",
+    "ec_max": "crop.ec.max",
+    "sar_sodic_min": "crop.sar.sodic_min",
+    "esp_sodic_min": "crop.esp.sodic_min",
+    "om_min": "crop.om.min",
+    "cec_min": "crop.cec.min",
+    "tissue_min": "crop.tissue.min[nutrient]",
+    "system": "crop.system",
+    "biochar_allowed": "pack.biochar_allowed"
+  },
+  "rules": [
+    {
+      "id": "COND-SODIC-GYPSUM",
+      "priority": 10,
+      "channel": "broadcast",
+      "trigger": {
+        "any": [
+          {
+            "test": "lab.SAR",
+            "op": ">=",
+            "ref": "crop.sar.sodic_min"
+          },
+          {
+            "test": "lab.ESP",
+            "op": ">=",
+            "ref": "crop.esp.sodic_min"
+          }
+        ]
+      },
+      "confidence": "lab_required",
+      "amendment": "gypsum",
+      "blockers": [
+        "sodicity_not_lab_confirmed",
+        "no_drainage_or_leach_path",
+        "salinity_only_high_EC"
+      ],
+      "placement": {
+        "annual_or_preplant": "incorporate",
+        "perennial_established": "surface_in_row_only"
+      },
+      "why": "Too much sodium makes clay particles push apart so the soil seals; gypsum supplies calcium that helps them stick again so water can move.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "regional sodic-reclaim table; soil- and ESP-dependent"
+      },
+      "source": "https://hdl.handle.net/10217/182904"
+    },
+    {
+      "id": "COND-SALINE-COVER",
+      "priority": 12,
+      "channel": "broadcast",
+      "trigger": {
+        "all": [
+          {
+            "test": "soil.EC",
+            "op": ">=",
+            "ref": "crop.ec.max"
+          },
+          {
+            "test": "sodic",
+            "op": "in",
+            "value": [
+              "negative",
+              "unknown"
+            ]
+          }
+        ]
+      },
+      "confidence": "home_ok_meter | lab_preferred",
+      "amendment": "cover_crop",
+      "blockers": [
+        "never_pair_gypsum_as_salt_fix",
+        "require_practice_flag_leach_with_drainage",
+        "skip_raw_high_salt_manure"
+      ],
+      "why": "Extra salt in the soil water stresses roots; a tough cover crop holds the ground while you flush salts down and out with good drainage.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "cover species & seeding from regional saline guide"
+      },
+      "source": "https://extension.oregonstate.edu/catalog/pnw-601-managing-salt-affected-soils-crop-production"
+    },
+    {
+      "id": "COND-ALKALINE-SKIP-LIME",
+      "priority": 15,
+      "channel": "broadcast",
+      "trigger": {
+        "any": [
+          {
+            "test": "soil.pH",
+            "op": ">",
+            "ref": "crop.pH.max"
+          },
+          {
+            "test": "fizz.positive",
+            "op": "==",
+            "value": true
+          },
+          {
+            "test": "soil.calcareous",
+            "op": "==",
+            "value": true
+          }
+        ]
+      },
+      "confidence": "home_ok (fizz) | lab_ok (CaCO3)",
+      "amendment": "none",
+      "blockers_applied_to": [
+        "COND-ACID-LIME",
+        "COND-BIOCHAR-OPT"
+      ],
+      "note": "Gate rule: amendment none; does not fill a broadcast slot. Elemental sulfur usually impractical where free carbonate buffers pH\u2014pack may allow sulfur only with explicit guidance.",
+      "why": "Chalky or high-pH soil already has plenty of lime in it; adding more lime will not help and can lock up iron and zinc.",
+      "rate": {
+        "mode": "n/a"
+      },
+      "source": "https://ask.ifas.ufl.edu/publication/SS651"
+    },
+    {
+      "id": "COND-ACID-LIME",
+      "priority": 20,
+      "channel": "broadcast",
+      "trigger": {
+        "all": [
+          {
+            "test": "soil.pH",
+            "op": "<",
+            "ref": "crop.pH.min"
+          }
+        ]
+      },
+      "confidence": "home_ok_trigger | lab_required_for_rate",
+      "amendment": "lime",
+      "blockers": [
+        "fizz.positive",
+        "soil.calcareous",
+        "pH_at_or_above_min"
+      ],
+      "placement": {
+        "annual_or_preplant": "incorporate",
+        "perennial_established": "surface_in_row_only"
+      },
+      "note": "Prefer calcitic vs dolomitic per crop.mg need",
+      "why": "When soil is too sour for the crop, lime gently raises pH so roots can use the nutrients already there.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "needs": "lab.buffer_lime_requirement",
+        "note": "lab buffer pH / lime-requirement table; never invent tons/ac"
+      },
+      "source": "https://blog-crop-news.extension.umn.edu/2024/03/soil-test-ph-and-liming-common.html"
+    },
+    {
+      "id": "FERT-MICRONUTRIENT",
+      "priority": 25,
+      "channel": "fertigation",
+      "trigger": {
+        "all": [
+          {
+            "any": [
+              {
+                "test": "soil.pH",
+                "op": ">",
+                "ref": "crop.pH.max"
+              },
+              {
+                "test": "soil.calcareous",
+                "op": "==",
+                "value": true
+              }
+            ]
+          },
+          {
+            "test": "tissue.nutrient",
+            "op": "<",
+            "ref": "crop.tissue.min[nutrient]",
+            "nutrients": [
+              "Fe",
+              "Zn",
+              "Mn"
+            ]
+          }
+        ]
+      },
+      "confidence": "lab_required (tissue)",
+      "output": {
+        "type": "nutrient_only",
+        "counts_toward_broadcast_cap": false
+      },
+      "blockers": [
+        "never_product_brand_or_blend",
+        "do_not_emit_lime"
+      ],
+      "why": "On high-pH ground the soil may hold iron or zinc that the plant still cannot use; feed that nutrient through the water line instead of liming.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "Apply / fertigation table for that nutrient"
+      },
+      "source": "https://www.ucanr.edu/sites/default/files/2011-03/82030.pdf"
+    },
+    {
+      "id": "COND-COMPACT-COVER",
+      "priority": 30,
+      "channel": "broadcast",
+      "trigger": {
+        "any": [
+          {
+            "test": "infiltration.slow",
+            "op": "==",
+            "value": true
+          },
+          {
+            "test": "slake.poor",
+            "op": "==",
+            "value": true
+          },
+          {
+            "test": "hardpan.present",
+            "op": "==",
+            "value": true
+          }
+        ],
+        "and_not": {
+          "test": "sodic",
+          "op": "==",
+          "value": true
+        }
+      },
+      "confidence": "home_ok",
+      "amendment": "cover_crop",
+      "blockers": [
+        "do_not_emit_gypsum_for_ordinary_compaction",
+        "if_sodic_prefer_COND-SODIC-GYPSUM_first"
+      ],
+      "note": "Physical tillage/tile are practice_flags, not amendments",
+      "why": "Living roots and decaying cover open pathways for air and water when the soil has been packed hard.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "species & seeding from regional cover-crop guide"
+      },
+      "source": "https://landscape-water-conservation.extension.org/soil-amendments-and-practices-of-unproven-value/"
+    },
+    {
+      "id": "COND-CLAY-OM",
+      "priority": 35,
+      "channel": "broadcast",
+      "trigger": {
+        "all": [
+          {
+            "test": "texture.class",
+            "op": "==",
+            "value": "clay"
+          },
+          {
+            "test": "sodic",
+            "op": "==",
+            "value": false
+          }
+        ]
+      },
+      "confidence": "home_ok (jar) | lab_ok",
+      "amendment": "compost",
+      "blockers": [
+        "no_gypsum_unless_COND-SODIC-GYPSUM_with_lab_proof",
+        "never_recommend_adding_sand_to_clay"
+      ],
+      "note": "May pair with cover_crop as second slot",
+      "why": "Sticky clay needs organic food more than a gypsum shortcut unless a lab shows a sodium problem.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "compost quality + regional OM guide"
+      },
+      "source": "https://yardandgarden.extension.iastate.edu/faq/will-application-gypsum-improve-clay-soil"
+    },
+    {
+      "id": "COND-SILT-OM",
+      "priority": 36,
+      "channel": "broadcast",
+      "trigger": {
+        "all": [
+          {
+            "test": "texture.class",
+            "op": "==",
+            "value": "silt"
+          }
+        ]
+      },
+      "confidence": "home_ok",
+      "amendment": "cover_crop",
+      "blockers": [
+        "avoid_bare_wet_traffic",
+        "avoid_thick_fine_mulch_that_seals_when_wet"
+      ],
+      "note": "May pair with compost as second slot",
+      "why": "Silty ground forms a crust like frosting; cover crops protect the surface and glue crumbs together.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true
+      },
+      "source": "https://pubs.ext.vt.edu/content/dam/pubs_ext_vt_edu/spes/spes-209/SPES-209.pdf"
+    },
+    {
+      "id": "COND-SAND-OM",
+      "priority": 37,
+      "channel": "broadcast",
+      "trigger": {
+        "any": [
+          {
+            "test": "texture.class",
+            "op": "==",
+            "value": "sand"
+          },
+          {
+            "all": [
+              {
+                "test": "lab.CEC",
+                "op": "<",
+                "ref": "crop.cec.min"
+              },
+              {
+                "test": "texture.coarse",
+                "op": "==",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "confidence": "home_ok (jar) | lab_ok (CEC)",
+      "amendment": "compost",
+      "blockers": [
+        "skip_raw_high_salt_manure_if_EC_or_Na_high",
+        "gypsum_does_not_build_water_holding_on_sand"
+      ],
+      "note": "May pair with cover_crop or mulch as second slot",
+      "why": "Sandy soil is like a colander; compost and living cover help it hold water and nutrients.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true
+      },
+      "source": "https://treefruit.wsu.edu/orchard-management/soils-nutrition/compost-considerations/"
+    },
+    {
+      "id": "COND-LOW-OM",
+      "priority": 40,
+      "channel": "broadcast",
+      "trigger": {
+        "all": [
+          {
+            "test": "lab.OM",
+            "op": "<",
+            "ref": "crop.om.min"
+          }
+        ]
+      },
+      "confidence": "lab_required",
+      "amendment": "compost",
+      "blockers": [
+        "block_high_pH_compost_when_soil_pH_above_max",
+        "block_immature_compost_herbicide_residue_risk",
+        "manure_only_if_amendment_EC_and_Na_ok"
+      ],
+      "note": "May pair with cover_crop",
+      "why": "Soil low in organic matter is hungry and fragile; finished compost feeds it without guessing a fertilizer blend.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "compost analysis + regional rate table"
+      },
+      "source": "https://treefruit.wsu.edu/orchard-management/soils-nutrition/compost-considerations/"
+    },
+    {
+      "id": "COND-LOW-CEC",
+      "priority": 41,
+      "channel": "broadcast",
+      "trigger": {
+        "all": [
+          {
+            "test": "lab.CEC",
+            "op": "<",
+            "ref": "crop.cec.min"
+          }
+        ]
+      },
+      "confidence": "lab_required",
+      "amendment": "cover_crop",
+      "blockers": [
+        "lime_or_gypsum_alone_will_not_raise_CEC",
+        "prefer_OM_builders",
+        "dedupe_with_COND-SAND-OM_COND-LOW-OM"
+      ],
+      "why": "A low nutrient-holding soil improves when you grow organic matter, not when you sprinkle minerals hoping for more cling.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true
+      },
+      "source": "https://ask.ifas.ufl.edu/publication/SS623"
+    },
+    {
+      "id": "COND-MULCH-INROW",
+      "priority": 42,
+      "channel": "broadcast",
+      "trigger": {
+        "all": [
+          {
+            "test": "crop.system",
+            "op": "==",
+            "value": "perennial_established"
+          },
+          {
+            "any": [
+              {
+                "rule_fired": "COND-SAND-OM"
+              },
+              {
+                "rule_fired": "COND-LOW-OM"
+              },
+              {
+                "test": "moisture.stress",
+                "op": "==",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "confidence": "home_ok",
+      "amendment": "mulch",
+      "blockers": [
+        "keep_mulch_off_trunks",
+        "alley_prefers_cover_crop_over_mulch"
+      ],
+      "note": "Counts as one of the 2 broadcast slots",
+      "why": "A mulch blanket in the row slows evaporation and feeds the soil from the top where deep digging would hurt roots.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "depth & material from orchard/vineyard floor guide"
+      },
+      "source": "https://pubs.ext.vt.edu/content/dam/pubs_ext_vt_edu/spes/spes-209/SPES-209.pdf"
+    },
+    {
+      "id": "COND-MANURE-OM",
+      "priority": 43,
+      "channel": "broadcast",
+      "trigger": {
+        "all": [
+          {
+            "test": "lab.OM",
+            "op": "<",
+            "ref": "crop.om.min"
+          },
+          {
+            "test": "amendment.manure.available",
+            "op": "==",
+            "value": true
+          },
+          {
+            "test": "amendment.EC_ok",
+            "op": "==",
+            "value": true
+          },
+          {
+            "test": "amendment.Na_ok",
+            "op": "==",
+            "value": true
+          }
+        ]
+      },
+      "confidence": "lab_required (soil + manure test)",
+      "amendment": "manure",
+      "blockers": [
+        "block_if_saline_sodic_risk",
+        "block_raw_manure_inside_food_safety_interval",
+        "prefer_compost_when_pH_already_high",
+        "mutex_with_compost"
+      ],
+      "why": "Well-tested manure can rebuild organic matter, but only when its salt and sodium will not punish the soil.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "manure analysis \u00d7 regional agronomy table"
+      },
+      "source": "https://treefruit.wsu.edu/orchard-management/soils-nutrition/compost-considerations/"
+    },
+    {
+      "id": "COND-LOAM-MAINTAIN",
+      "priority": 45,
+      "channel": "broadcast",
+      "trigger": {
+        "all": [
+          {
+            "test": "texture.class",
+            "op": "==",
+            "value": "loam"
+          },
+          {
+            "test": "lab.OM",
+            "op": ">=",
+            "ref": "crop.om.min"
+          },
+          {
+            "test": "chemistry.ok",
+            "op": "==",
+            "value": true
+          }
+        ]
+      },
+      "confidence": "home_ok | lab_ok",
+      "amendment": "cover_crop",
+      "blockers": [
+        "heavy_repeated_manure_compost_without_EC_check",
+        "only_fire_if_no_higher_priority_chemistry_rule_consumed_both_slots"
+      ],
+      "why": "Loam that already tests fine mostly needs a living cover to stay that way, not a pile of amendments.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "modest maintenance"
+      },
+      "source": "https://pubs.ext.vt.edu/content/dam/pubs_ext_vt_edu/spes/spes-209/SPES-209.pdf"
+    },
+    {
+      "id": "FERT-MACRO-NEED",
+      "priority": 50,
+      "channel": "fertigation",
+      "trigger": {
+        "all": [
+          {
+            "test": "apply.budget.nutrient_short",
+            "op": "==",
+            "value": true
+          },
+          {
+            "test": "conditioning.cannot_supply_as_broadcast",
+            "op": "==",
+            "value": true
+          }
+        ]
+      },
+      "confidence": "lab_or_theory_pack",
+      "output": {
+        "type": "nutrient_only",
+        "counts_toward_broadcast_cap": false
+      },
+      "blockers": [
+        "nutrient_id_only",
+        "never_recommend_fertigation_SKU_from_Conditioning"
+      ],
+      "why": "Conditioning fixes the soil home; when the crop still needs a nutrient now, name the nutrient for fertigation\u2014not a bottled product.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "Cap / Apply engine"
+      },
+      "source": "https://ask.ifas.ufl.edu/publication/SS623"
+    },
+    {
+      "id": "COND-BIOCHAR-OPT",
+      "priority": 90,
+      "channel": "broadcast",
+      "trigger": {
+        "all": [
+          {
+            "test": "lab.OM",
+            "op": "<",
+            "ref": "crop.om.min"
+          },
+          {
+            "test": "soil.pH",
+            "op": "<",
+            "ref": "crop.pH.min"
+          },
+          {
+            "test": "pack.biochar_allowed",
+            "op": "==",
+            "value": true
+          }
+        ]
+      },
+      "confidence": "lab_required",
+      "amendment": "biochar",
+      "blockers": [
+        "block_if_pH_at_or_above_min_or_alkaline_calcareous",
+        "never_first_line_ahead_of_compost_cover",
+        "prefer_co_apply_with_compost_still_le_2_slots"
+      ],
+      "why": "Biochar is an optional helper on sour, low-organic soils; compost and cover crops should come first.",
+      "rate": {
+        "mode": "from_source",
+        "placeholder": true,
+        "note": "char type & regional trial; never invent"
+      },
+      "source": "https://www.extension.colostate.edu/wp-content/uploads/2024/01/biochar-FAQ-1.pdf"
+    }
+  ]
+}

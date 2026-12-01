@@ -1,0 +1,14 @@
+/* S9 SOIL-STYLE-REST (build 11). Styling only. Re-scoped to classes that are still unstyled on live
+   after restore builds 4-10: only sl-build and sl-check. Every other s9 rule targets a class the live
+   CSS already styles and was dropped (see S9-SCOPE-NOTES.txt). Each rule names the live rule it copies. */
+
+/* .sl-build ("Build · tests · conditioning" on Overview): copies live .sl-notes-head (h3 + count). */
+.sl-build { display: flex; align-items: baseline; gap: 8px; padding: 0 2px; }
+.sl-build h3 { margin: 0; font: 600 14px/20px var(--font-ui); color: #f2efe6; }
+.sl-build > span { margin-left: auto; font: 500 13px/18px var(--font-ui); color: #c8c0ae; white-space: nowrap; }
+
+/* .sl-check ("Sodic · lab confirmed" row in the lab report form): one 44px row, box then text.
+   Sets only the label.sl-check itself; the restored .sl-form and .sl-form input rules are not overridden. */
+.sl-form .sl-check { display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 44px; font: 500 14px/20px var(--font-ui); color: #f2efe6; }
+/* checkbox: 20px box with gold accent. Sets no property the restored .sl-form input rule sets. */
+.sl-check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: #e0b84c; }

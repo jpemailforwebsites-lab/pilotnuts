@@ -1,0 +1,75 @@
+**Build order — Plan phenolic chips reuse Apply's chip style**
+
+Apply on top of the current code (after fix 8). One change. No publish.  
+Plan's stage chips (`sp-stage-tile`) are smaller than Apply's (`fb-stage`: 60px tall, 26px icon, 10px font, 14px radius). Reuse Apply's classes so the style is identical. Change nothing else on Plan.
+
+### 1. `src/components/field/stage-bar.tsx`
+
+In the stage rail markup, replace the tile with Apply's chip classes. Keep the Advance line, the stage logic, and everything else.
+
+Replace:
+
+```tsx
+<div className="sp-stage-rail" aria-label="Stages">
+  {railStages.map((name) => (
+    <div key={name} className={name === iconStage ? "sp-stage-tile is-now" : "sp-stage-tile"}>
+      {name === iconStage ? <span className="sp-now-badge">Now</span> : null}
+      <img src={stageIconSrc(name)} alt="" />
+      <span className="sp-stage-name">{name}</span>
+    </div>
+  ))}
+</div>
+```
+
+With:
+
+```tsx
+<div className="fb-rail-row" aria-label="Stages">
+  {railStages.map((name) => (
+    <div key={name} className={name === iconStage ? "fb-stage is-now" : "fb-stage"}>
+      {name === iconStage ? <em className="fb-now">Now</em> : null}
+      <img src={stageIconSrc(name)} alt="" />
+      <small>{name}</small>
+    </div>
+  ))}
+</div>
+```
+
+Remove the now-unused inline styles for `.sp-stage-rail`, `.sp-stage-tile`, `.sp-stage-tile img`, `.sp-stage-tile .sp-stage-name`, `.sp-stage-tile.is-now`, `.sp-stage-tile.is-now .sp-stage-name`, and `.sp-now-badge`. Leave the rest of the `<style>` block. `fb-stage` and `fb-now` come from `foliar-budget.css`, already loaded in `__root.tsx`.
+
+### 2. `src/lib/field/plan-top.test.ts`
+
+Update the two assertions that name the old classes:
+
+```ts
+assert.match(bar, /fb-rail-row/);
+assert.match(bar, /fb-stage is-now/);
+```
+
+### 3. `src/lib/field/plan-chips.test.ts`
+
+New test. Plan's phenolic chips use the same class as Apply's.
+
+```ts
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+test("Plan phenolic chips use Apply's chip class", () => {
+  const plan = readFileSync(new URL("../../components/field/stage-bar.tsx", import.meta.url), "utf8");
+  const apply = readFileSync(new URL("../../components/apply/stage-rail.tsx", import.meta.url), "utf8");
+  assert.match(plan, /className=\{name === iconStage \? "fb-stage is-now" : "fb-stage"\}/);
+  assert.match(apply, /fb-stage/);
+  assert.doesNotMatch(plan, /sp-stage-tile/);
+});
+```
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/plan-chips.test.ts
+node --test src/lib/field/plan-top.test.ts
+```
+
+- Plan's stage chips render with `fb-stage` / `fb-now`, the same classes Apply uses, so size, font, padding, colors, and shape match.  
+- Nothing else on Plan changes.

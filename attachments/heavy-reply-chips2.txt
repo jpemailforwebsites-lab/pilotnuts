@@ -1,0 +1,49 @@
+**Build order — Plan chip row matches Apply's width and scroll**
+
+Apply on top of the current code (after Fix 9). One change. No publish.  
+Plan's chips use Apply's classes, but the row is a plain flex that shrinks all 9 to ~38px. Apply uses `StageRail`, which keeps each chip at its natural width (~67.6px), scrolls sideways, keeps the Now chip in view, and hides the scrollbar. Reuse that component. Change nothing else on Plan.
+
+### 1. `src/components/field/stage-bar.tsx`
+
+Import `StageRail`:
+
+```ts
+import { StageRail } from "../apply/stage-rail";
+```
+
+Replace the chip row (the `fb-rail-row` or `sp-stage-rail` block that maps `railStages`) with:
+
+```tsx
+<StageRail
+  stages={railStages}
+  now={iconStage}
+  viewed={iconStage}
+  onView={() => {}}
+/>
+```
+
+Plan's chips only preview, so `onView` is a no-op. The Advance line, the stage logic, and everything else stay as they are. Remove any leftover inline styles that set `flex: 1 1 0` or `min-width: 0` on the chips — `StageRail` and `.fb-stage` already size them.
+
+### 2. `src/lib/field/plan-chips.test.ts`
+
+Add this test:
+
+```ts
+test("Plan phenolic chips render at Apply's width", () => {
+  const plan = readFileSync(new URL("../../components/field/stage-bar.tsx", import.meta.url), "utf8");
+  const apply = readFileSync(new URL("../../components/apply/stage-rail.tsx", import.meta.url), "utf8");
+  assert.match(plan, /<StageRail/);
+  assert.match(apply, /fb-stage/);
+  assert.match(apply, /max-width: 76px|RAIL_CHIP/);
+});
+```
+
+### 3. Verify
+
+```bash
+node --test src/lib/field/plan-chips.test.ts
+node --test src/lib/field/plan-top.test.ts
+```
+
+- Plan's chip row is `StageRail`, the same component Apply uses, so chips are the same width, labels are full, the Now chip stays in view, and the row scrolls with no visible scrollbar.  
+- Nothing else on Plan changes.

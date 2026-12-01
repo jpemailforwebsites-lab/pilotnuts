@@ -1,0 +1,45 @@
+/* RESTORE-DATA-SHARED-CSS — Data (fx-labor-sum, fx-sum-*, fx-park, fx-avatars, fx-me, dt-* base) and shared
+ * (.fv-sheet.is-hug, .fv-pop.is-vartest, .el-mark/.el-group base) rules restored from the old live build.
+ * Source: lasa11.grok.me styles-DixqEFwF.css (crawl 2026-11-01). Declarations copied verbatim; no values changed.
+ * Loads after styles.css and the other restore files; shared base rules are scoped with :where() so every newer
+ * screen-specific rule (S6 .fk-card.is-soil, R8 .sl-ov, .fk-page, .dt-band) still wins. Not part of src/styles.css. */
+.fv-sheet.is-hug { height:auto; max-height:min(92dvh, calc(100dvh - var(--tabbar-h) - 8px)); }
+.fv-sheet.is-hug .fv-sheet-body { flex:0 auto; overflow:visible; }
+.fv-sheet.is-hug .fv-sheet-foot { flex:none; }
+.fv-pop.is-vartest { scrollbar-width:none; max-height:240px; bottom:72px; left:8px; right:8px; overflow:auto; }
+.fv-pop.is-vartest .menu-row { align-items:center; gap:8px; width:100%; display:flex; }
+.fv-pop.is-vartest .menu-row b { color:#e0b84c; margin-left:auto; }
+.fx-labor-actions button { white-space:nowrap; }
+.fx-labor-sum { flex-direction:column; gap:8px; padding:12px; display:flex; }
+.fx-labor-sum .fx-segs { flex:none; width:100%; }
+.fx-labor-sum .fx-segs button { white-space:nowrap; }
+.fx-sum-step { grid-template-columns:44px minmax(0,1fr) 44px; align-items:center; height:40px; display:grid; }
+.fx-sum-step button { color:#e0b84c; width:44px; height:36px; font:700 22px/1 var(--font-ui); background:0 0; border:0; }
+.fx-sum-step b { text-align:center; color:#f4f0e6; min-width:0; font:650 15px/1.2 var(--font-ui); white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.fx-labor-sum .fx-live { align-items:baseline; height:48px; min-height:48px; max-height:48px; margin:0; padding:0; overflow:hidden; }
+.fx-labor-sum .fx-live>span { white-space:nowrap; text-overflow:ellipsis; min-width:0; overflow:hidden; }
+.fx-sum-meter { flex-direction:column; gap:8px; height:38px; min-height:38px; display:flex; overflow:hidden; }
+.fx-labor-sum .fx-barline, .fx-catbar-slot { flex:none; height:8px; margin:0; }
+.fx-labor-sum .fx-cat-legend { flex-wrap:nowrap; align-items:center; gap:10px; height:22px; min-height:22px; margin:0; display:flex; overflow:auto hidden; }
+.fx-labor-sum .fx-cat-legend button { color:#a2afa3; height:22px; min-height:0; font:600 12px/1 var(--font-ui); white-space:nowrap; background:0 0; border:0; flex:none; align-items:center; gap:4px; padding:0; display:inline-flex; }
+.fx-labor-sum .fx-cat-legend i { border-radius:99px; flex:none; width:8px; height:8px; }
+.fx-labor-sum .fx-cat-legend .is-on { color:#e0b84c; }
+.fx-labor-sub span { text-overflow:ellipsis; white-space:nowrap; min-width:0; overflow:hidden; }
+.fx-park { color:#a2afa3; width:100%; min-height:44px; font:600 14px/1 var(--font-ui); text-align:left; white-space:nowrap; background:0 0; border:1px solid #2c382e; border-radius:12px; padding:0 14px; }
+.fx-park[aria-expanded=true] { color:#e0b84c; border-color:#3a4034; }
+.fx-park-body { flex-direction:column; gap:8px; display:flex; }
+/* was: .dt-add-pill,.fk-add */
+.dt-add-pill { color:#f4f0e6; min-height:36px; font:700 14px/1 var(--font-ui); background:0 0; border:1px solid #6a6456; border-radius:999px; align-items:center; padding:0 14px; display:inline-flex; }
+.dt-switch { align-items:center; gap:10px; display:flex; }
+.dt-field { color:#f4f0e6; background:#12180f; border:1px solid #3a4034; border-radius:16px; flex:1; justify-content:space-between; align-items:center; min-height:48px; padding:0 14px; display:flex; }
+.dt-field b { font:700 16px/1.2 var(--font-ui); }
+.dt-year { text-align:center; color:#e0b84c; min-width:64px; font:700 16px/1 var(--font-ui); }
+.dt-menu { flex-direction:column; gap:4px; display:flex; }
+.dt-menu button { text-align:left; color:#f4f0e6; min-height:44px; font:600 15px/1 var(--font-ui); background:#10170f; border:1px solid #3a4034; border-radius:12px; padding:0 12px; }
+/* was: .el-mark ; scoped :where(): base only; .fk-page/.sl-ov/S6 .fk-card.is-soil .el-mark keep theirs */
+:where(.el-mark) { box-sizing:border-box; min-width:22px; height:22px; font:700 11px/1 var(--font-ui); letter-spacing:0; background:0 0; border:1.5px solid; border-radius:6px; place-items:center; padding:0 3px; font-style:normal; display:inline-grid; }
+/* was: .el-group ; scoped :where(): base only; .dt-band .el-group and S6 keep theirs */
+:where(.el-group) { color:#9a9486; font:700 11px/1.2 var(--font-ui); letter-spacing:.08em; text-transform:uppercase; margin:8px 0 2px; }
+.fx-me { color:#e0b84c; font:700 14px/1.3 var(--font-ui); margin:0 0 8px; }
+.fx-avatars { gap:2px; display:inline-flex; }
+.fx-avatars i { color:#e0b84c; width:18px; height:18px; font:700 10px/1 var(--font-ui); background:#1a221c; border-radius:99px; justify-content:center; align-items:center; font-style:normal; display:inline-flex; }

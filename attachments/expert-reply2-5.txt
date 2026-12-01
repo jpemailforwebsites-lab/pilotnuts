@@ -1,0 +1,37 @@
+The line now states the actual cause of the disabled Send, and never repeats a line already on screen.
+
+```diff
+--- a/src/components/apply/ApplyComposer.tsx
++++ b/src/components/apply/ApplyComposer.tsx
+   const sendBlocked = !!props.sneak || !!props.writeBlocked || noRecipient || !split.ok || capBlocksSend();
+-  const sendReason = props.writeBlocked
+-    ? props.writeBlocked
+-    : (!split.ok ? split.reason : "");
++  const sendReason = !sendBlocked
++    ? ""
++    : props.sneak
++    ? "Insight locked"
++    : props.writeBlocked
++    ? props.writeBlocked
++    : noRecipient
++    ? "Choose at least one varietal."
++    : "";
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/send-reason.test.ts
+@@ Send reason states the actual cause, never a pace note or Preview
+```
+
+When Insight is locked the button shows "Insight locked". A viewer sees the write-blocked line. No varietal shows "Choose at least one varietal." The pace note and "Preview" are no longer repeated, and the enable/disable logic is unchanged.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `send-reason.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

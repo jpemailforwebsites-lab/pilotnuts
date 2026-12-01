@@ -1,0 +1,169 @@
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+@@ -31,6 +31,7 @@
+   nitrateLbPerAc,
+   nitrateLine,
+   readSoilMethod,
++  soilPpm,
+   type SoilLevel,
+ } from "./soil-class.ts";
+@@ -876,6 +877,16 @@
+   Mg: 0.2,
+ } as const;
+ 
++/** UC/CDFA · OSU EM111E · Iowa PM1688. Elemental lb per US ton. Base is 0; soil class scales it. */
++export const PK_REMOVAL_LB_PER_TON = { P: 0.56, K: 4.9 } as const;
++/** Olsen P / ammonium acetate K cutoffs for the season budget. Not the display bands. */
++export const PK_SOIL_CLASS = {
++  P: { low: 6, high: 8 },
++  K: { low: 100, high: 220 },
++} as const;
++/** Build-up to the low edge, in oxide lb per ppm short. Converted to elemental with the app factors. */
++export const PK_BUILD_OXIDE_PER_PPM = { P: 22.5, K: 2 } as const;
++
+@@ -1087,6 +1098,8 @@
+   /** False when the tons are the provisional starting point, not a harvest or a typed yield. */
+   yieldKnown?: boolean;
++  /** Olsen P or ammonium acetate K ppm. Present only when the method matches; Mehlich stays unmatched. */
++  soilPpm?: number | null;
+ }): PlanFact {
+@@ -1120,7 +1133,26 @@
+   }
+-  return wineFact(nutrient, input.level, input.from, removed, base, input.yieldKnown ?? input.yieldTons != null);
++  return wineFact(nutrient, input.level, input.from, removed, base, input.yieldKnown ?? input.yieldTons != null, input.soilPpm ?? null, input.yieldTons);
++}
++
++function pkSoilClass(nutrient: "P" | "K", ppm: number): PlanLevel {
++  const band = PK_SOIL_CLASS[nutrient];
++  if (ppm < band.low) return "Low";
++  if (ppm > band.high) return "High";
++  return "Fine";
++}
++
++/** removal x yield, then x soil class. Low adds the oxide build-up converted to elemental. */
++function pkSoilBudget(nutrient: "P" | "K", ppm: number, tons: number): { lb: number; cls: PlanLevel } {
++  const removal = PK_REMOVAL_LB_PER_TON[nutrient] * tons;
++  const cls = pkSoilClass(nutrient, ppm);
++  if (cls === "High") return { lb: 0, cls };
++  if (cls === "Fine") return { lb: removal, cls };
++  const short = Math.max(0, PK_SOIL_CLASS[nutrient].low - ppm);
++  const oxide = short * PK_BUILD_OXIDE_PER_PPM[nutrient];
++  const elemental = oxide * (nutrient === "P" ? P2O5_TO_P : K2O_TO_K);
++  return { lb: removal + elemental, cls };
+ }
+ 
+ function wineFact(
+@@ -1126,7 +1158,9 @@
+   base: Omit<PlanFact, "lbPerAc" | "source" | "basis" | "sentence" | "confirmPetiole" | "level" | "from"> & { level: PlanLevel | null; from: "tissue" | "soil" | null },
+   yieldKnown = false,
++  soilPpm: number | null = null,
++  yieldTons: number | null = null,
+ ): PlanFact {
+@@ -1161,6 +1195,22 @@
+   if (nutrient === "P" || nutrient === "K" || nutrient === "Mg") {
+     const name = nutrient === "P" ? "phosphorus" : nutrient === "K" ? "potassium" : "magnesium";
++    // A Low petiole still overrides the soil class.
++    if (level === "Low" && nutrient === "P" && from === "tissue") return upkeep("test", 15, says(from, "Low · WSU low end"), "A low reading uses the low end of the WSU range, 15–20 lb/ac.");
++    if (level === "Low" && nutrient === "K" && from === "tissue") return upkeep("test", 100, "Petiole says Low · WSU low end", "A low petiole uses the low end of the WSU range, 100–150 lb/ac by severity.");
++    // Soil alone sets P and K: removal x yield x class. High is x0. Low adds build-up. Mehlich has no cutoff, so no ppm.
++    if ((nutrient === "P" || nutrient === "K") && from !== "tissue" && soilPpm != null && yieldKnown && yieldTons != null) {
++      const { lb, cls } = pkSoilBudget(nutrient, soilPpm, yieldTons);
++      const basis = cls === "High"
++        ? "Soil says high · ×0"
++        : cls === "Low"
++          ? "Soil says Low · removal + build-up"
++          : "Soil says optimum · removal × yield";
++      const sentence = cls === "High"
++        ? `Soil is rich in ${name}. The plan calls for it, but a high reading multiplies by 0.`
++        : cls === "Low"
++          ? `Low soil: fruit removal plus build-up to ${nutrient === "P" ? "P 6" : "K 100"}.`
++          : `Optimum soil: fruit removal × yield.`;
++      return { ...upkeep("test", lb, basis, sentence), level: cls, from: "soil" };
++    }
+     if (level === "High") return upkeep("test", 0, says(from, "high"), `A high reading means no more ${name} this season.`);
+@@ -1806,6 +1858,24 @@
+   return { level, from, basisPatch, soilHigh: soil === "High" };
+ }
+ 
++function soilPpmForPlan(doc: FieldDoc, scopeId: string, nutrient: Nutrient): number | null {
++  if (nutrient !== "P" && nutrient !== "K") return null;
++  const want = nutrient === "P" ? "Olsen" : "Ammonium acetate";
++  for (const report of reportsExact(doc, scopeId)) {
++    if (report.kind !== "soil") continue;
++    for (const result of report.results) {
++      if (nutrientOf(result.nutrient) !== nutrient) continue;
++      const value = Number(result.value);
++      if (!Number.isFinite(value)) continue;
++      const method = readSoilMethod((result.method ?? "").trim() || report.method);
++      if (method !== want) continue;
++      const ppm = soilPpm(nutrient, value, result.unit);
++      if (ppm != null) return ppm;
++    }
++  }
++  return null;
++}
++
+ function finishFact(...) {
+@@ -1818,6 +1888,7 @@
+     yieldTons: yieldRow.tons,
+     yieldLabel: yieldRow.label,
+     yieldKnown: yieldRow.explicit,
++    soilPpm: soilPpmForPlan(doc, scope.id, nutrient),
+   });
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/pk-soil-budget.test.ts
+@@ -0,0 +1,36 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { K2O_TO_K, P2O5_TO_P } from "./grape-metrics.ts";
++import { planFact, PK_BUILD_OXIDE_PER_PPM, PK_REMOVAL_LB_PER_TON } from "./season-plan.ts";
++
++const YIELD = { yieldLabel: "5 t/ac", yieldKnown: true as const };
++
++test("5 t/ac with K 320 gives K 0 (high soil ×0)", () => {
++  const fact = planFact({ nutrient: "K", crop: "wine", own: null, level: "High", from: "soil", yieldTons: 5, soilPpm: 320, ...YIELD });
++  assert.equal(fact.lbPerAc, 0);
++  assert.match(fact.basis, /×0/);
++});
++
++test("optimum soil gives removal × yield", () => {
++  const p = planFact({ nutrient: "P", crop: "wine", own: null, level: "Fine", from: "soil", yieldTons: 5, soilPpm: 7, ...YIELD });
++  assert.ok(p.lbPerAc != null && Math.abs(p.lbPerAc - 5 * PK_REMOVAL_LB_PER_TON.P) < 1e-9);
++  assert.match(p.basis, /optimum/);
++  const k = planFact({ nutrient: "K", crop: "wine", own: null, level: "Fine", from: "soil", yieldTons: 5, soilPpm: 150, ...YIELD });
++  assert.ok(k.lbPerAc != null && Math.abs(k.lbPerAc - 5 * PK_REMOVAL_LB_PER_TON.K) < 1e-9);
++  assert.match(k.basis, /optimum/);
++});
++
++test("low soil adds build-up to the removal", () => {
++  const p = planFact({ nutrient: "P", crop: "wine", own: null, level: "Low", from: "soil", yieldTons: 5, soilPpm: 4, ...YIELD });
++  const pBuild = (6 - 4) * PK_BUILD_OXIDE_PER_PPM.P * P2O5_TO_P;
++  assert.ok(p.lbPerAc != null && Math.abs(p.lbPerAc - (5 * PK_REMOVAL_LB_PER_TON.P + pBuild)) < 1e-9);
++  const k = planFact({ nutrient: "K", crop: "wine", own: null, level: "Low", from: "soil", yieldTons: 5, soilPpm: 80, ...YIELD });
++  const kBuild = (100 - 80) * PK_BUILD_OXIDE_PER_PPM.K * K2O_TO_K;
++  assert.ok(k.lbPerAc != null && Math.abs(k.lbPerAc - (5 * PK_REMOVAL_LB_PER_TON.K + kBuild)) < 1e-9);
++});
++
++test("a Low petiole still overrides the soil class", () => {
++  const p = planFact({ nutrient: "P", crop: "wine", own: null, level: "Low", from: "tissue", yieldTons: 5, soilPpm: 7, ...YIELD });
++  assert.equal(p.lbPerAc, 15);
++  const k = planFact({ nutrient: "K", crop: "wine", own: null, level: "Low", from: "tissue", yieldTons: 5, soilPpm: 320, ...YIELD });
++  assert.equal(k.lbPerAc, 100);
++});
+```
+
+Base is 0. Budget is fruit removal × yield × soil class, in the app’s elemental lb. High multiplies by 0 (K 320 → 0). Optimum is removal × yield (P 0.56, K 4.9 lb/ton). Low adds the oxide build-up converted with the existing `P2O5_TO_P` / `K2O_TO_K`. Mehlich-3 has no cutoff in the app, so it stays unmatched and does not invent a class. A Low petiole still overrides. The block total is `lbPerAc × acres`, the same path N already uses.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass (lab-read, soil-table-parse, soil-class unchanged; real-PDF needs pdfjs in the build env) |
+| Field | pass, +4 in `pk-soil-budget.test.ts`. Existing P/K assertions unchanged (new path only when Olsen/AA ppm and a known yield are present). |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing: brand, og, auth template; unrelated) |
+| Offline | 4/4 pass |

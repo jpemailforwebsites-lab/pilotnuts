@@ -1,0 +1,32 @@
+Signed-out saves were calling auth-protected server functions. Those calls are now skipped.
+
+```diff
+--- a/src/components/field/field-app.tsx
++++ b/src/components/field/field-app.tsx
++import { isSignedIn } from "@/lib/auth/safe-server";
+...
+       run: async () => {
+         if (dead) return { ok: true };
++        if (!isSignedIn()) return { ok: true };
+         if (typeof navigator !== "undefined" && navigator.onLine === false) return { ok: true, offline: true };
+```
+
+The field sync in `use-book.ts` already skipped signed-out users. The stock sync did not, so it 401'd and the save appeared to do nothing. Yield Save and Home labor Post now write locally again, the same way they did this morning.
+
+**Test**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/signed-out-save.test.ts
+@@ Signed-out saves skip auth server functions
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `signed-out-save.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

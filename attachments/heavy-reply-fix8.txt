@@ -1,0 +1,75 @@
+**Build order — Field setup acres and spacing are editable**
+
+Apply on top of the current code. One change.  
+Root cause: in `EditFieldScreen` (`book-pages.tsx`), the Own acreage switch, the Acres input, and the Row spacing and Vine spacing inputs are all `disabled={!editor}`. A signed-out user has `editor === false`, so they are locked. The save path already commits a `field.meta` op with `acresOverride`, `rowFt`, and `vineFt`, and `displayAcres` already prefers the override, so enabling the inputs is enough for edit, save, reload, and acres everywhere.
+
+### 1. `src/components/field/book-pages.tsx`
+
+In `EditFieldScreen`, change only these four controls. Leave every other `disabled={!editor}` as it is.
+
+Row spacing:
+
+```tsx
+<span className="fs-num"><input aria-label="Row spacing" inputMode="decimal" value={rowText} onChange={(event) => setRowText(event.target.value)} /> ft</span>
+```
+
+Vine spacing:
+
+```tsx
+<span className="fs-num"><input aria-label="Vine spacing" inputMode="decimal" value={vineText} onChange={(event) => setVineText(event.target.value)} /> ft</span>
+```
+
+Acres input and the Own acreage switch:
+
+```tsx
+<input className="fs-zip" aria-label="Acres" inputMode="decimal" value={own ? acres : mapAcresText} disabled={!own} onChange={(event) => setAcres(event.target.value)} />
+{own ? null : <small className="fs-dim">est.</small>}
+<input type="checkbox" role="switch" aria-label="Own acreage" checked={own} onChange={(event) => {
+  const next = event.target.checked;
+  if (next && !acres.trim()) setAcres(mapAcresText);
+  setOwn(next);
+}} />
+```
+
+The Acres input stays disabled until the switch is on (it shows the estimate). The switch, Row spacing, and Vine spacing are always editable. Done still saves the `field.meta` op, which persists locally and survives a reload. `displayAcres` uses `acresOverride` when set, so acres update everywhere.
+
+### 2. `src/lib/field/field-setup.test.ts`
+
+New test. It checks the four controls are no longer gated on `editor`, and that a saved override is what acres show.
+
+```ts
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { displayAcres } from "./math.ts";
+import type { FieldDoc } from "./doc.ts";
+
+test("field setup acres and spacing are editable without an editor flag", () => {
+  const source = readFileSync(new URL("../../components/field/book-pages.tsx", import.meta.url), "utf8");
+  const setup = source.slice(source.indexOf("export function EditFieldScreen"), source.indexOf("function ValveScreen"));
+  assert.doesNotMatch(setup, /aria-label="Own acreage"[^>]*disabled=\{!editor\}/);
+  assert.doesNotMatch(setup, /aria-label="Row spacing"[^>]*disabled=\{!editor\}/);
+  assert.doesNotMatch(setup, /aria-label="Vine spacing"[^>]*disabled=\{!editor\}/);
+  assert.match(setup, /aria-label="Acres"[^>]*disabled=\{!own\}/);
+});
+
+test("own acreage replaces the estimate everywhere", () => {
+  const doc = { acresOverride: 1.25, rowFt: 10, vineFt: 6, rows: 6, spaces: 60 } as FieldDoc;
+  const shown = displayAcres(doc);
+  assert.equal(shown.override, true);
+  assert.equal(shown.acres, 1.25);
+  const estimate = displayAcres({ ...doc, acresOverride: null });
+  assert.equal(estimate.override, false);
+  assert.notEqual(estimate.acres, 1.25);
+});
+```
+
+### 3. Verify
+
+```bash
+node --test src/lib/field/field-setup.test.ts
+```
+
+- The four controls are editable for a signed-out user.  
+- Done saves `acresOverride`, `rowFt`, and `vineFt`; a reload shows them; acres everywhere use the override when the switch is on, and the estimate when it is off.  
+- No other file or control is changed.

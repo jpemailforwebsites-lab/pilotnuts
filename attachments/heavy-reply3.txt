@@ -1,0 +1,150 @@
+**Build order — one change: finish long reports, keep every sample, stop inventing**
+
+Apply on top of the current source.  
+Local stays only for the three proven layouts. Every other report is page images to the vision model. No lab names.
+
+### 1. `src/lib/field/lab-read.ts`
+
+**Raise the stacked bar so only a full Ward-style table stays local.**  
+In `provenLocalRead`, change the stacked check from `>= 8` to `>= 14`:
+
+```ts
+if (stacked.length && stacked.every((s) => s.nutrients.length >= 14)) {
+  const read = normalizeLabRead({ samples: stacked }, kind);
+  return localReadPassesGate(read) ? read : null;
+}
+```
+
+Ward still passes. Shorter or mixed tables (including the ones that were staying local with wrong small values) fall through to vision. Depth and tissue paths are unchanged.
+
+**Keep every sample when pages are merged.**  
+In `combineLabReads`, an empty label must not be collapsed into another empty label. Replace the unlabeled branch so each unlabeled page stays its own sample:
+
+```ts
+// A page that does not name its sample stays on its own. Do not attach it to a named sample.
+samples.push({ label, nutrients, ...(date ? { date } : {}) });
+```
+
+(Leave the existing named-label merge as it is. Only the empty-label path must not merge.)
+
+### 2. `src/lib/field/lab-read.server.ts`
+
+**Remove the local short-circuit in `askText`.**  
+Delete:
+
+```ts
+const parsed = parseSoilTables(text, kind);
+if (parsed && !readIsSparse(parsed)) return parsed;
+```
+
+**Vision prompt and schema.**  
+In `askVisionPage`, use the strict schema and this user text:
+
+```ts
+response_format: { type: "json_schema", json_schema: LAB_SCHEMA },
+```
+
+```ts
+"Read EVERY printed sample on this page. A multi-column or multi-zone report has one sample per column or zone — return all of them, not just the first. For each sample return the exact printed label or depth, and nutrients with field, value, unit, and method. Keep the unit exactly as printed next to that value (ppm, lb/A, lbs/acre, %, meq/100g, mmolc, mmho/cm, dS/m, meq/L). Do not convert units. Do not move a saturation-extract or base-saturation number into the main nutrient. If a cell is blank, omit that nutrient — never invent a value. Method is the printed name (Olsen, Bray, Mehlich-3, DTPA, etc.) or empty. Return JSON only."
+```
+
+**Server timeout.**  
+In `complete`, raise the abort so a slow page can finish:
+
+```ts
+const timer = setTimeout(() => controller.abort(), 55000);
+```
+
+**Version bump:**
+
+```ts
+const READER_VERSION = "2026-11-30-vision2";
+```
+
+### 3. `src/components/field/soil-lab-import.tsx`
+
+**Version is read from the shared cache key; also bump the client constant if it has its own.**
+
+**Longer limit, progress, parallel pages, vision only for non-proven.**  
+Replace `postLab` and the non-proven block in `readPdf`:
+
+```ts
+async function postLab(payload: unknown): Promise<{ ok?: boolean; error?: string; samples?: unknown; labName?: string; reportDate?: string } | null> {
+  try {
+    const res = await fetch("/api/lab-read", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(60000),
+    });
+    return await res.json().catch(() => null);
+  } catch {
+    return { ok: false, error: "The lab reader took too long. Enter the values by hand." };
+  }
+}
+```
+
+```ts
+// Proven local only (Ward stacked >=14, Agvise depth, Agro-One tissue)
+if (positioned.length) {
+  const proven = provenLocalRead(positioned, kind);
+  if (proven) {
+    const withRanges = attachPrintedRanges(proven, layout);
+    if (hash) rememberLabRead(hash, kind, withRanges);
+    showRead(withRanges, false);
+    setNotice("");
+    return;
+  }
+}
+
+// Every other report: page images → vision, in parallel
+setSamples([]);
+setRows([]);
+setNotice("Reading the report…");
+let images: string[] = [];
+try {
+  images = await withTimeout(renderSoilPdfPages(bytes), 15000, []);
+} catch {
+  images = [];
+}
+if (!images.length) {
+  setNotice("The lab reader could not finish. Enter the values by hand.");
+  setRows([]);
+  setSamples([]);
+  setStep("upload");
+  return;
+}
+setNotice(`Reading ${images.length} page${images.length === 1 ? "" : "s"}…`);
+const bodies = await Promise.all(
+  images.map((image) => postLab({ kind, images: [image], hash })),
+);
+const ready = bodies.filter((body): body is NonNullable<typeof body> => !!body && body.ok === true);
+if (!ready.length) {
+  const failure = bodies.find((body) => typeof body?.error === "string" && body.error);
+  setNotice(typeof failure?.error === "string" ? failure.error : "The lab reader could not finish. Enter the values by hand.");
+  setRows([]);
+  setSamples([]);
+  setStep("upload");
+  return;
+}
+const read = attachPrintedRanges(combineLabReads(ready, kind), layout);
+if (hash) rememberLabRead(hash, kind, read);
+showRead(read, true);
+```
+
+Do not send text for a non-proven report. Do not fall back to a local parse.
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- Ward, Agvise depth, and Agro-One tissue still read locally.  
+- FGL no longer passes `provenLocalRead` and goes to vision.  
+- A multi-page report posts every page in parallel; the client waits up to 60 seconds and shows a page-count notice, then either the merged samples or the timeout error.  
+- The vision prompt requires every sample, the printed unit, and no invented values.  
+- No lab names and no other files changed.

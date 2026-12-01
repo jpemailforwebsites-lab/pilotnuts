@@ -1,0 +1,202 @@
+**Build order — one change: non-proven reports go to the vision model**
+
+Apply on top of the current source (`source-current-slim.zip`).  
+Local stays only for the three proven layouts (Ward stacked, Agvise depth, Agro-One tissue). Every other report is rendered to page images and read by the vision model. No lab names, no lab-specific branches.
+
+### 1. `src/lib/field/lab-read.server.ts`
+
+**Remove the local short-circuit in `askText`.**  
+Delete these two lines so the AI path always calls the model:
+
+```ts
+const parsed = parseSoilTables(text, kind);
+if (parsed && !readIsSparse(parsed)) return parsed;
+```
+
+**Tighten the vision call.**  
+In `askVisionPage`, use the strict schema (same as the text path) and a stricter user prompt. Replace the `response_format` and the user text:
+
+```ts
+response_format: { type: "json_schema", json_schema: LAB_SCHEMA },
+```
+
+User text:
+
+```ts
+"Read every printed sample on this page. For each sample return label (exact printed id or depth), and nutrients with field, value, unit, and method. Keep the unit exactly as printed (ppm, lb/A, lbs/acre, %, meq/100g, mmolc, mmho/cm, dS/m). Prefer the ppm or lb/A column for the main nutrient; put base-saturation % in Base sat K/Ca/Mg/Na/H. Method is the printed name (Olsen, Bray, Mehlich-3, DTPA, etc.) or empty. Omit anything not printed. Return JSON only."
+```
+
+**Server timeout.**  
+In `complete`, change the abort from 60000 to 28000 so a hung page cannot spin forever:
+
+```ts
+const timer = setTimeout(() => controller.abort(), 28000);
+```
+
+**Version bump** so old local caches are ignored:
+
+```ts
+const READER_VERSION = "2026-11-30-vision";
+```
+
+### 2. `src/lib/field/lab-read.ts`
+
+**Version bump:**
+
+```ts
+const READER_VERSION = "2026-11-30-vision";
+```
+
+**Tighten proven local so A&L Western and FGL fall through.**  
+In `provenLocalRead`, change the stacked acceptance from `>= 8` to `>= 14` and keep the existing gate. Ward has a full clean set and still passes; the shorter or mixed tables do not.
+
+```ts
+if (stacked.length && stacked.every((s) => s.nutrients.length >= 14)) {
+  const read = normalizeLabRead({ samples: stacked }, kind);
+  return localReadPassesGate(read) ? read : null;
+}
+```
+
+Leave the tissue path and the depth-label path (`depthLabels.size >= 2`) unchanged.
+
+**Cache source.**  
+Change `rememberLabRead` and `cachedLabRead` so a cached entry records where it came from. Only a proven local or a model result may be reused.
+
+```ts
+export function rememberLabRead(hash: string, kind: LabKind, read: LabRead, source: "proven" | "model" = "model"): void {
+  if (!/^[a-f0-9]{64}$/i.test(hash) || readIsSparse(read)) return;
+  const key = cacheKey(hash, kind);
+  const tagged = { ...read, source };
+  READ_CACHE.set(key, tagged as LabRead);
+  const payload = JSON.stringify({
+    source,
+    ...(read.labName ? { labName: read.labName } : {}),
+    ...(read.reportDate ? { reportDate: read.reportDate } : {}),
+    ...(read.stage ? { stage: read.stage } : {}),
+    samples: read.samples.map((sample) => ({
+      label: sample.label,
+      ...(sample.date ? { date: sample.date } : {}),
+      nutrients: sample.fields.map((row) => ({
+        field: row.field,
+        value: row.value,
+        unit: row.unit,
+        method: row.method,
+      })),
+    })),
+  });
+  cacheStorage()?.setItem(`fv-lab:${key}`, payload);
+}
+
+export function cachedLabRead(hash: string, kind: LabKind): LabRead | null {
+  if (!/^[a-f0-9]{64}$/i.test(hash)) return null;
+  const key = cacheKey(hash, kind);
+  const memory = READ_CACHE.get(key);
+  if (memory) {
+    const source = (memory as LabRead & { source?: string }).source;
+    if (source !== "proven" && source !== "model") return null;
+    return memory;
+  }
+  const raw = cacheStorage()?.getItem(`fv-lab:${key}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { source?: string };
+    if (parsed.source !== "proven" && parsed.source !== "model") return null;
+    const read = normalizeLabRead(parsed, kind);
+    if (readIsSparse(read)) return null;
+    READ_CACHE.set(key, read);
+    return read;
+  } catch {
+    return null;
+  }
+}
+```
+
+### 3. `src/components/field/soil-lab-import.tsx`
+
+**Client flow.**  
+Replace the “everything else” block in `readPdf` so a non-proven report never sends text. It renders page images and posts them to the vision model, with a hard time limit.
+
+```ts
+// Proven local only (Ward stacked >=14, Agvise depth, Agro-One tissue)
+if (positioned.length) {
+  const proven = provenLocalRead(positioned, kind);
+  if (proven) {
+    const withRanges = attachPrintedRanges(proven, layout);
+    if (hash) rememberLabRead(hash, kind, withRanges, "proven");
+    showRead(withRanges, false);
+    setNotice("");
+    return;
+  }
+}
+
+// Every other report: page images → vision model
+setSamples([]);
+setRows([]);
+setNotice("Reading the report…");
+let images: string[] = [];
+try {
+  images = await withTimeout(renderSoilPdfPages(bytes), 15000, []);
+} catch {
+  images = [];
+}
+if (!images.length) {
+  setNotice("The lab reader could not finish. Enter the values by hand.");
+  setRows([]);
+  setSamples([]);
+  setStep("upload");
+  return;
+}
+const bodies = await Promise.all(
+  images.map((image) => postLab({ kind, images: [image], hash })),
+);
+const ready = bodies.filter((body): body is NonNullable<typeof body> => !!body && body.ok === true);
+if (!ready.length) {
+  const failure = bodies.find((body) => typeof body?.error === "string" && body.error);
+  setNotice(typeof failure?.error === "string" ? failure.error : "The lab reader could not finish. Enter the values by hand.");
+  setRows([]);
+  setSamples([]);
+  setStep("upload");
+  return;
+}
+const read = attachPrintedRanges(combineLabReads(ready, kind), layout);
+if (hash) rememberLabRead(hash, kind, read, "model");
+showRead(read, true);
+```
+
+**Timeout so waypoint-m3 cannot spin forever.**  
+Change `postLab` to a 25-second limit and surface the error:
+
+```ts
+async function postLab(payload: unknown): Promise<{ ok?: boolean; error?: string; samples?: unknown; labName?: string; reportDate?: string } | null> {
+  try {
+    const res = await fetch("/api/lab-read", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(25000),
+    });
+    return await res.json().catch(() => null);
+  } catch {
+    return { ok: false, error: "The lab reader took too long. Enter the values by hand." };
+  }
+}
+```
+
+**Early cache.**  
+The existing early `cachedLabRead` check stays, but it now returns null for any entry that is not tagged `"proven"` or `"model"`, so an old local junk result cannot short-circuit.
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+node --test src/lib/field/lab-read.server.test.ts
+```
+
+- Ward, Agvise depth, and Agro-One tissue still read locally.  
+- A&L Western and FGL no longer pass `provenLocalRead` and go to vision.  
+- A non-proven report sends page images only; the server calls the vision model (no `parseSoilTables` shortcut).  
+- A hung call ends in about 25 seconds with the error notice, not a spinner.  
+- No lab names and no other files changed.

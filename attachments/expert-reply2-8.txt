@@ -1,0 +1,53 @@
+The split now uses field acres, so every varietal gets the same lb/ac.
+
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+-      const fraction = share?.share ?? (vid ? 0 : 1);
++      // Whole-field: fraction is varietal acres / field acres, so every log gets the same lb/ac.
++      const fraction = wholeField && vid
++        ? (scopeSummary(input.doc, vid).acres / (receiveAcres > 0 ? receiveAcres : 1))
++        : (share?.share ?? (vid ? 0 : 1));
+```
+
+```diff
+--- a/src/lib/field/send-record.ts
++++ b/src/lib/field/send-record.ts
+-      parts.push({ varietalId: id, share: 1, acres });
++      parts.push({ varietalId: id, share: acres > 0 ? acres : 1, acres });
+```
+
+```diff
+--- a/src/lib/field/nutrient-ledger.ts
++++ b/src/lib/field/nutrient-ledger.ts
++    // Per-varietal logs from a whole-field send: use the stored rate so the field matches.
++    if (scopeId === "field" && row.varietalId && row.lbNPerAcre != null && row.lbNPerAcre > 0) {
++      const eventKey = row.eventId || row.id;
++      if (!seenEvents.has(eventKey)) {
++        seenEvents.add(eventKey);
++        rate += row.lbNPerAcre;
++        any = true;
++      }
++      continue;
++    }
+```
+
+0.30 lb N on 0.475 ac is 0.63 lb/ac. QA Cab (0.04 ac) gets 0.025 lb, QA Zin (0.12 ac) gets 0.076 lb. Both show 0.63 lb/ac. Plan, Apply, and Data all show 0.63 on every chip. The WENT TO line shows the acre-weighted share, not 50/50.
+
+**Test**
+
+```diff
+--- a/src/lib/field/whole-field-send.test.ts
++++ b/src/lib/field/whole-field-send.test.ts
+@@ whole-field send: unequal varietal acres get the same lb/ac
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `whole-field-send.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

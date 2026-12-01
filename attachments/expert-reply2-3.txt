@@ -1,0 +1,62 @@
+```diff
+--- a/src/lib/field/lab-read.ts
++++ b/src/lib/field/lab-read.ts
+@@ -506,7 +506,7 @@
+   if (/^cec|capacity/.test(n)) return "CEC";
+   if (/nitrate|^no3/.test(n)) return "Nitrate-N";
+-  if (/^sulfur|^sulphur|^s$/.test(n)) return "S";
++  if (/^sulfur|^sulphur|^s$|^sulfate|^sulphate|^so4/.test(n)) return "S";
+   if (/^zinc|^zn$/.test(n)) return "Zn";
+@@ -597,8 +597,8 @@
+ function parseColumnTable(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+-  const samples: { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] = [];
++  const found: { y: number; headerY: number; label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] = [];
+   const dataRows = rows.filter((row) => {
+     const nums = row.items.filter((item) => /^\d/.test(item.str) && numberIn(item.str) && !DEPTH_RE.test(item.str));
+     return nums.length >= 4 && nums.some((item) => { const n = parseFloat(numberIn(item.str)); return n >= 10 || numberIn(item.str).includes("."); });
+   });
+@@ -628,8 +628,14 @@
+       if (nutrients.some((row) => row.field === col.field)) continue;
+       nutrients.push({ field: col.field, value: numberIn(hit.str), unit: "", method: "" });
+     }
+-    if (nutrients.length >= 3) samples.push({ label, nutrients });
++    if (nutrients.length >= 3) {
++      const headerY = headerRows.reduce((best, row) => Math.abs(row.y - data.y) < Math.abs(best - data.y) ? row.y : best, headerRows[0]?.y ?? data.y);
++      found.push({ y: data.y, headerY, label, nutrients });
++    }
+   }
+-  return samples;
++  // Printed order: top of the page first. Direction follows header → data.
++  const down = found.length ? found[0]!.y - found[0]!.headerY : 1;
++  found.sort((a, b) => down > 0 ? a.y - b.y : b.y - a.y);
++  return found.map(({ label, nutrients }) => ({ label, nutrients }));
+ }
+```
+
+```diff
+--- a/src/lib/field/soil-real-pdf.test.ts
++++ b/src/lib/field/soil-real-pdf.test.ts
+@@ -ward-1
+   assert.equal(v("Na"), "12");
++  assert.equal(v("S"), "8.0");
+ });
+@@ -ward-2
+   assert.equal(v("Mg"), "132");
++  assert.equal(v("S"), "6.2");
+ });
+@@ -ward-3
++  // Printed order: R26P14 (pH 7.9) first, R30P64 (pH 7.0) second
++  assert.equal(read!.samples[0]!.fields.find((f) => f.field === "pH")?.value, "7.9");
++  assert.equal(read!.samples[1]!.fields.find((f) => f.field === "pH")?.value, "7.0");
+   const s1 = byPh("7.9");
+   const s2 = byPh("7.0");
++  assert.equal(s1.fields.find((f) => f.field === "S")?.value, "5.4");
++  assert.equal(s2.fields.find((f) => f.field === "S")?.value, "10.0");
+   assert.equal(s1.fields.find((f) => f.field === "K")?.value, "270");
+@@ -ward-4
+   assert.equal(v("Na"), "12");
++  assert.equal(v("S"), "8.6");
+ });
+```
+
+`fieldFromText` now maps Sulfate / SO4 / Sulfate-S to S, so a split "Sulfate / M-3 / ppm" header binds to the sulfate column. Column samples are sorted in printed order using the header-to-data y direction, so ward-3 opens on R26P14. Agvise layers and Great Lakes two samples are unchanged.

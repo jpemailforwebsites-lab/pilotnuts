@@ -1,0 +1,4 @@
+/* RESTORE-SCROLL-CSS: verbatim from old live styles-DixqEFwF.css */
+.tab-scroll{-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior-y:contain;flex:auto;width:100%;min-width:0;min-height:0;overflow:clip auto}
+.tab-scroll.is-off{display:none}
+.tab-scroll .fx-page,.tab-scroll .fx-body{touch-action:pan-y;flex:none;height:auto;min-height:auto;max-height:none;overflow:visible}

@@ -1,0 +1,43 @@
+Whenever Send is disabled, a short reason now shows right by the button, using the app's existing wording.
+
+```diff
+--- a/src/components/apply/ApplyComposer.tsx
++++ b/src/components/apply/ApplyComposer.tsx
+   const sendBlocked = !!props.sneak || !!props.writeBlocked || noRecipient || !split.ok || capBlocksSend();
+-  const sendReason = props.writeBlocked
+-    ? props.writeBlocked
+-    : (!split.ok ? split.reason : "");
++  const sendReason = !sendBlocked
++    ? ""
++    : looking
++    ? "Preview"
++    : paceNotes[0]
++    ? paceNotes[0]
++    : props.writeBlocked
++    ? props.writeBlocked
++    : !split.ok
++    ? split.reason
++    : noRecipient
++    ? "Choose at least one varietal."
++    : props.sneak
++    ? "Unlock Insight to see everything."
++    : "";
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/send-reason.test.ts
+@@ Send shows a one-line reason when disabled
+```
+
+In Dormant the button shows "Leaves off · N would wash out". When previewing another stage it shows "Preview". Other disable reasons use their existing wording. When Send is enabled, nothing extra shows, and the enable/disable logic is unchanged.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `send-reason.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

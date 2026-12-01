@@ -1,0 +1,172 @@
+**Build order — one change: AI reader is the main path**
+
+Apply on top of the current code.  
+Local is used only for the three proven-clean layouts (Ward stacked table, Agvise-style depth layers, Agro-One-style tissue). Every other report goes straight to `/api/lab-read`. The AI result is what the check screen shows. Target under 30 seconds. No lab names or lab-specific rules.
+
+### 1. `src/lib/field/lab-read.ts`
+
+Add this exported helper next to `parsePositionedLab`. It returns a local read only for the three proven layouts; otherwise it returns null.
+
+```ts
+/**
+ * Local read only for layouts already proven right:
+ * - tissue (Agro-One style)
+ * - depth-layer soil (Agvise style, 2+ real depth labels)
+ * - stacked full table (Ward style, every sample has >=8 nutrients)
+ * Everything else returns null so the AI reader runs.
+ */
+export function provenLocalRead(items: PosItem[], kind: LabKind): LabRead | null {
+  const clean = items.filter((item) => item.str.trim());
+  if (!clean.length) return null;
+  const rows = rowsOfItems(clean);
+  if (kind === "tissue") {
+    const samples = parseTissueReport(rows);
+    if (!samples.length) return null;
+    const read = normalizeLabRead({ samples }, kind);
+    return localReadPassesGate(read) ? read : null;
+  }
+  const depthLabels = new Set<string>();
+  for (const item of clean) {
+    if (!DEPTH_RE.test(item.str)) continue;
+    const label = depthOf(item.str);
+    if (!label || label.length > 10) continue;
+    const m = label.match(/^(\d+)-(\d+)"$/);
+    if (!m) continue;
+    const a = Number(m[1]), b = Number(m[2]);
+    if (a < 48 && b <= 48 && b > a) depthLabels.add(label);
+  }
+  if (depthLabels.size >= 2) {
+    const samples = parseDepthRows(rows);
+    if (!samples.length) return null;
+    const read = normalizeLabRead({ samples }, kind);
+    return localReadPassesGate(read) ? read : null;
+  }
+  const stacked = parseStackedTable(rows);
+  if (stacked.length && stacked.every((s) => s.nutrients.length >= 8)) {
+    const read = normalizeLabRead({ samples: stacked }, kind);
+    return localReadPassesGate(read) ? read : null;
+  }
+  return null;
+}
+```
+
+Bump the cache version so old local results are not reused:
+
+```ts
+const READER_VERSION = "2026-11-30-ai-main";
+```
+
+### 2. `src/lib/field/lab-read.server.ts`
+
+Import `provenLocalRead`.  
+Bump the same version:
+
+```ts
+const READER_VERSION = "2026-11-30-ai-main";
+```
+
+In `labReadResponse`, replace the positioned short-circuit with the proven-only check. Do not accept any other local result.
+
+```ts
+if (items.length) {
+  const proven = provenLocalRead(items, kind);
+  if (proven) {
+    remember(hash, kind, "positioned", proven);
+    return Response.json({ ok: true, model: "positioned", labName: proven.labName, reportDate: proven.reportDate, stage: proven.stage, samples: samplesOf(proven) });
+  }
+}
+```
+
+Leave the text-model path (`askText` with `TEXT_MODEL`) and the vision path exactly as they are. Text is still first; vision only when there is no usable text.
+
+### 3. `src/components/field/soil-lab-import.tsx`
+
+Import `provenLocalRead` (and keep `localReadPassesGate` if it is already imported).
+
+In `readPdf`, replace the whole local-then-AI block with this. Proven local is the only local path. Everything else is one AI call. The AI result is shown; there is no fallback to a local junk read.
+
+```ts
+// Proven local layouts only (Ward stacked, Agvise depth, Agro-One tissue)
+if (positioned.length) {
+  const proven = provenLocalRead(positioned, kind);
+  if (proven) {
+    const withRanges = attachPrintedRanges(proven, layout);
+    if (hash) rememberLabRead(hash, kind, withRanges);
+    showRead(withRanges, false);
+    setNotice("");
+    return;
+  }
+}
+
+// Everything else: one AI call. Text model first; vision only when text is thin.
+setSamples([]);
+setRows([]);
+if (layout && !textIsThin(layout)) {
+  const body = await postLab({ kind, text: layout.slice(0, 40_000), hash });
+  if (body && body.ok === true) {
+    const read = attachPrintedRanges(combineLabReads([body], kind), layout);
+    if (read.samples.length) {
+      if (hash) rememberLabRead(hash, kind, read);
+      showRead(read, true);
+      return;
+    }
+  }
+}
+let images: string[] = [];
+try {
+  images = await withTimeout(renderSoilPdfPages(bytes), 20000, []);
+} catch {
+  images = [];
+}
+const bodies = images.length
+  ? await Promise.all(images.map((image) => postLab({ kind, images: [image], hash })))
+  : [];
+const ready = bodies.filter((body): body is NonNullable<typeof body> => !!body && body.ok === true);
+if (!ready.length) {
+  const failure = bodies.find((body) => typeof body?.error === "string" && body.error);
+  setNotice(typeof failure?.error === "string" ? failure.error : READ_FAILED);
+  setRows([]);
+  setSamples([]);
+  setStep("upload");
+  return;
+}
+const read = attachPrintedRanges(combineLabReads(ready, kind), layout);
+if (hash) rememberLabRead(hash, kind, read);
+showRead(read, true);
+```
+
+Notes for the Build chat:
+- Do not send `items` on the AI post. That stops the server from re-running a local parse.
+- One text call (not a per-page split) is the speed change. The fast text model on a single 40 kB layout should finish well under 30 seconds.
+- `showRead(..., true)` already sets the needs-review banner and clears confident checkmarks. Keep that behavior.
+- Clear `samples` and `rows` before the AI call so a previous local result cannot linger.
+
+### 4. `src/lib/field/lab-harness.test.ts`
+
+Import `provenLocalRead`.  
+Change the local-vs-LLM decision to use only the proven path:
+
+```ts
+const read = provenLocalRead(items, "soil");
+const local = !!read;
+if (!local) {
+  report.push(`${pdf}: LLM (not a proven local layout)`);
+  continue;
+}
+```
+
+### 5. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/lab-harness.test.ts
+node --test src/lib/field/lab-read.server.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- Ward, Agvise depth, and Agro-One tissue must still read locally and pass.  
+- The harness must print `LLM` for every other PDF (brookside, dellavalle, pennstate, spectrum, aandl-western, fgl, ibra, logan, wallace, waypoint-sc5, waypoint-m3, and the rest).  
+- The server test must still prove that a non-proven local result reaches the text model.  
+- No lab names, no lab-specific branches, no other files changed.

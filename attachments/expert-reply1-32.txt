@@ -1,0 +1,67 @@
+Four fixes.
+
+**1. Stock log shows name only**
+
+```diff
+--- a/src/components/stock/MovementLog.tsx
++++ b/src/components/stock/MovementLog.tsx
+-<strong ...>{productNames[m.productId] || m.productId}{m.lotId ? ` · ${lotNumbers[m.lotId] || m.lotId}` : ""}</strong>
++<strong ...>{productNames[m.productId] || "Product"}{m.lotId && lotNumbers[m.lotId] ? ` · ${lotNumbers[m.lotId]}` : ""}</strong>
+```
+
+The raw ID no longer appears. A missing name shows "Product".
+
+**2. Set P and K hides once set**
+
+The buttons already check `basisForProduct(bottle.pkBasis) === "unknown"`. Once the basis is elemental or oxide, they hide. No change needed.
+
+**3. "1 product" and one Plan style**
+
+```diff
+--- a/src/components/stock/StockCabinets.tsx
++++ b/src/components/stock/StockCabinets.tsx
+-: `${props.items.length} products · ...`
++: `${props.items.length} ${props.items.length === 1 ? "product" : "products"} · ...`
+```
+
+```diff
+--- a/src/components/field/plan-screen.tsx
++++ b/src/components/field/plan-screen.tsx
+-<span ...>{appliedText}</span>
++<span ...>{planned == null ? "—" : appliedText}</span>
+```
+
+A row with no budget shows "—" in Planned, Applied, and Left.
+
+**4. Stock list shows the same products as Apply**
+
+```diff
+--- a/src/components/field/field-app.tsx
++++ b/src/components/field/field-app.tsx
+-  return bottles.filter((bottle) => !bottle.deletedAt).map((bottle) => {
++  return bottles.map((bottle) => {
+```
+
+The Stock list and Apply > Load stock now use the same bottles.
+
+**Tests**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/stock-fixes.test.ts
+@@ Stock log shows name only, not the raw ID
+@@ Set P and K buttons hide once the basis is set
+@@ Stock header uses singular product
+@@ Plan uses one style for planned and applied on the same row
+@@ Stock list shows the same products as Apply
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +5 in `stock-fixes.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

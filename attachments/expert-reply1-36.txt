@@ -1,0 +1,67 @@
+First-run onboarding is in place. No farm step. The sign-in email names the account.
+
+**New file: `src/components/field/onboarding.tsx`**
+
+```tsx
+export function OnboardingScreen(props: {
+  email: string;
+  onNewField: () => void;
+  onImport: () => void;
+}) {
+  return (
+    <section className="ob-screen" aria-label="Add your first field">
+      <div className="ob-body">
+        {props.email ? <p className="ob-email">{props.email}</p> : null}
+        <h1 className="ob-title">TerraVine</h1>
+        <p className="ob-sub">Add your first field</p>
+        <button type="button" className="ob-btn" onClick={props.onNewField}>New field</button>
+        <button type="button" className="ob-btn" onClick={props.onImport}>Import field</button>
+        <p className="ob-note">Import does not require a field first</p>
+      </div>
+    </section>
+  );
+}
+```
+
+**Wired into Home**
+
+```diff
+--- a/src/components/field/focus.tsx
++++ b/src/components/field/focus.tsx
++import { OnboardingScreen } from "./onboarding";
+...
+-          <NoFieldCard onNew={props.onNewField} signedIn={props.signedIn} />
++          <OnboardingScreen email={props.userEmail ?? ""} onNewField={props.onNewField} onImport={props.onImport} />
+```
+
+**Styles in `src/styles.css`**
+
+```css
+.ob-screen { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.ob-body { text-align: center; width: 100%; max-width: 320px; }
+.ob-email { color: #C9A227; font-size: 14px; margin: 0 0 8px; }
+.ob-title { color: #C9A227; font-size: 32px; font-weight: 600; margin: 0 0 4px; }
+.ob-sub { color: #9caf88; font-size: 16px; margin: 0 0 24px; }
+.ob-btn { display: block; width: 100%; margin: 0 0 12px; padding: 16px; background: transparent; border: 1px solid #C9A227; border-radius: 14px; color: #C9A227; font-size: 18px; font-weight: 600; }
+.ob-note { color: #8A8173; font-size: 13px; margin: 8px 0 0; }
+```
+
+First run with no fields shows the two choices. New field opens the existing setup (name, weather, layout). Import opens the file picker with no field required. Returning users with fields land on Home as before.
+
+**Test**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/onboarding.test.ts
+@@ First-run onboarding shows New field and Import field
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `onboarding.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

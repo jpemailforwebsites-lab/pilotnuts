@@ -1,0 +1,149 @@
+**Build order — STEP 2 only**  
+Tighten `detectLayout` so it returns `"table"` or `"namevalue"` only when the layout is unambiguous. Mixed, weak, or unaligned pages return `null` (LLM path).  
+Do not change `parseCleanTable`, `parseNameValue`, `chooseSoilSamples`, `parseStackedTable`, `parseDepthRows`, tissue parsing, or any other function. Ward (stacked), Agvise depth, and Agro-One tissue stay on their existing paths.
+
+### 1. `src/lib/field/lab-read.ts`
+
+Export `detectLayout` and replace its body with the stricter version below.
+
+```ts
+export function detectLayout(rows: { y: number; items: PosItem[] }[]): "table" | "namevalue" | null {
+  const headerRows = rows.filter((row) => {
+    const names = row.items.filter((item) => {
+      const field = fieldFromText(item.str);
+      return field && !field.startsWith("Base sat");
+    });
+    const nums = row.items.filter((item) => numberIn(item.str));
+    return names.length >= 3 && nums.length < names.length / 2;
+  });
+
+  if (headerRows.length === 1) {
+    const header = headerRows[0]!;
+    const headerXs = header.items
+      .filter((item) => {
+        const field = fieldFromText(item.str);
+        return field && !field.startsWith("Base sat");
+      })
+      .map((item) => item.x);
+    const dataRows = rows.filter((row) => {
+      if (row.y === header.y) return false;
+      const nums = row.items.filter((item) => numberIn(item.str) && !DEPTH_RE.test(item.str));
+      return nums.length >= 3;
+    });
+    if (dataRows.length >= 2) {
+      let aligned = 0;
+      for (const data of dataRows) {
+        const nums = data.items.filter((item) => numberIn(item.str) && !DEPTH_RE.test(item.str));
+        const hits = nums.filter((num) => headerXs.some((x) => Math.abs(num.x - x) < 22));
+        if (hits.length >= Math.min(3, Math.ceil(nums.length * 0.6))) aligned += 1;
+      }
+      if (aligned >= Math.ceil(dataRows.length * 0.7)) return "table";
+    }
+  }
+
+  // name-value only when there is no header row at all
+  if (headerRows.length !== 0) return null;
+  const nameValueRows = rows.filter((row) => {
+    const names = row.items.filter((item) => fieldFromText(item.str));
+    if (names.length < 1 || names.length > 2) return false;
+    const nums = row.items.filter((item) => numberIn(item.str));
+    if (nums.length < 1) return false;
+    return names.some((name) => nums.some((num) => num.x > name.x + 4));
+  });
+  if (nameValueRows.length >= 4) return "namevalue";
+  return null;
+}
+```
+
+### 2. `src/lib/field/lab-read.test.ts`
+
+Import `detectLayout` and add this test at the end of the file:
+
+```ts
+import { /* existing imports */, detectLayout } from "./lab-read.ts";
+
+test("detectLayout returns table or namevalue only when unambiguous", () => {
+  // clear table: one header, data numbers sit under the header x positions
+  const tableRows = [
+    { y: 100, items: [
+      { str: "pH", x: 40, y: 100 },
+      { str: "P", x: 90, y: 100 },
+      { str: "K", x: 140, y: 100 },
+      { str: "Ca", x: 190, y: 100 },
+    ]},
+    { y: 130, items: [
+      { str: "7.8", x: 42, y: 130 },
+      { str: "5.1", x: 92, y: 130 },
+      { str: "229", x: 142, y: 130 },
+      { str: "4566", x: 192, y: 130 },
+    ]},
+    { y: 155, items: [
+      { str: "8.1", x: 41, y: 155 },
+      { str: "4.8", x: 91, y: 155 },
+      { str: "277", x: 141, y: 155 },
+      { str: "3387", x: 191, y: 155 },
+    ]},
+  ];
+  assert.equal(detectLayout(tableRows), "table");
+
+  // clear name-value: names with a number to the right, no header row
+  const nameValueRows = [
+    { y: 100, items: [{ str: "pH", x: 20, y: 100 }, { str: "7.8", x: 80, y: 100 }] },
+    { y: 120, items: [{ str: "P", x: 20, y: 120 }, { str: "5.1", x: 80, y: 120 }] },
+    { y: 140, items: [{ str: "K", x: 20, y: 140 }, { str: "229", x: 80, y: 140 }] },
+    { y: 160, items: [{ str: "Ca", x: 20, y: 160 }, { str: "4566", x: 80, y: 160 }] },
+    { y: 180, items: [{ str: "Mg", x: 20, y: 180 }, { str: "259", x: 80, y: 180 }] },
+  ];
+  assert.equal(detectLayout(nameValueRows), "namevalue");
+
+  // ambiguous: header exists but data numbers are not under the header columns
+  const unaligned = [
+    { y: 100, items: [
+      { str: "pH", x: 40, y: 100 },
+      { str: "P", x: 90, y: 100 },
+      { str: "K", x: 140, y: 100 },
+      { str: "Ca", x: 190, y: 100 },
+    ]},
+    { y: 130, items: [
+      { str: "7.8", x: 300, y: 130 },
+      { str: "5.1", x: 340, y: 130 },
+      { str: "229", x: 380, y: 130 },
+    ]},
+    { y: 155, items: [
+      { str: "8.1", x: 310, y: 155 },
+      { str: "4.8", x: 350, y: 155 },
+      { str: "277", x: 390, y: 155 },
+    ]},
+  ];
+  assert.equal(detectLayout(unaligned), null);
+
+  // mixed / weak: both header-like and name-value signals → null
+  const mixed = [
+    { y: 100, items: [
+      { str: "pH", x: 40, y: 100 },
+      { str: "P", x: 90, y: 100 },
+      { str: "K", x: 140, y: 100 },
+    ]},
+    { y: 130, items: [{ str: "Ca", x: 20, y: 130 }, { str: "4566", x: 80, y: 130 }] },
+    { y: 150, items: [{ str: "Mg", x: 20, y: 150 }, { str: "259", x: 80, y: 150 }] },
+  ];
+  assert.equal(detectLayout(mixed), null);
+
+  // too weak to call either
+  assert.equal(detectLayout([]), null);
+  assert.equal(detectLayout([{ y: 100, items: [{ str: "pH", x: 20, y: 100 }, { str: "7.8", x: 80, y: 100 }] }]), null);
+});
+```
+
+### 3. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- The new `detectLayout` test must pass.  
+- Ward reads, Agvise depth tests, and Agro-One tissue tests must still pass.  
+- No other files or functions are modified.

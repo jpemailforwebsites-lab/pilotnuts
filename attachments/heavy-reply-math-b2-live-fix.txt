@@ -1,0 +1,93 @@
+**Root cause**
+
+Apply's row value comes from `line.planned` in `seasonAcreLines`, which computes its own amount (0.36 lb/ac for Zn, 0.2 lb/ac for Mn, then converts to g/ac for foliar). The note already reads `seasonRow.plan.basis`. The number and the note come from different places, so they disagree. On Plan, the Zn note uses the stage timing memo ("Leaves off · no leaves to take it up") instead of the fact basis.
+
+**Build order — Apply reads the Plan fact for the number too**
+
+Apply on top of the current code. One change. No UI redesign. Every Apply view reads the same fact Plan uses.
+
+### 1. Apply's row value reads the Plan fact
+
+In `src/components/apply/FoliarBudget.tsx`, the row value uses `line.planned`. Read the Plan fact instead:
+
+```tsx
+const plan = props.seasonRow?.plan;
+const planAmount = plan?.lbPerAc ?? null;
+const planUnit = plan?.unit ?? "lb/ac";
+const planned = planAmount;
+const plannedText = planAmount == null
+  ? "—"
+  : planUnit === "lb/100 gal"
+    ? `${planAmount} lb/100 gal`
+    : props.designation === "foliar"
+      ? `${Math.round(planAmount * GRAMS_PER_LB)} g/ac`
+      : `${planAmount} lb/ac`;
+```
+
+Zn shows 4.5 lb/ac on Broadcast and about 2,041 g/ac on Foliar. Mn shows 2.5 lb/100 gal on both. The value matches Plan.
+
+### 2. B and Fe say "No sourced rate" on Apply
+
+In the same row, the status uses the cue. When the fact says no sourced rate, show that:
+
+```tsx
+const status = plan?.basis === "No sourced rate" ? "No sourced rate" : cue.line;
+```
+
+Use `status` where the row prints its cue. B and Fe Low read "No sourced rate" on every Apply view.
+
+### 3. Plan Zn note uses the fact basis
+
+In `src/components/field/plan-screen.tsx`, the note uses the stage memo first:
+
+```tsx
+const baseLine = staged?.memo || planCue(doc, summary.id, season, row.nutrient).line;
+```
+
+Use the fact basis first, and keep the timing as a second line:
+
+```tsx
+const baseLine = row.plan.basis || staged?.memo || planCue(doc, summary.id, season, row.nutrient).line;
+```
+
+After a petiole, the Zn note reads "Petiole says Low · neutral Zn 4.5 lb/ac". The "Leaves off" timing stays available as the stage cue, not as the basis.
+
+### 4. Mn row does not overlap at 390px
+
+In the Plan row, the value and the note sit on one line and collide. Let the note wrap under the value:
+
+```tsx
+<small style={{ display: "block", whiteSpace: "normal" }}>{line}</small>
+```
+
+The Mn value and its "2.5 lb/100 gal" note no longer overlap.
+
+### 5. `src/lib/field/micro-rate.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
+function applyShows(plan: { lbPerAc: number; unit: string }, foliar: boolean): string {
+  if (plan.unit === "lb/100 gal") return `${plan.lbPerAc} lb/100 gal`;
+  return foliar ? `${Math.round(plan.lbPerAc * 453.592)} g/ac` : `${plan.lbPerAc} lb/ac`;
+}
+
+test("Apply shows the Plan fact", () => {
+  assert.equal(applyShows({ lbPerAc: 4.5, unit: "lb/ac" }, false), "4.5 lb/ac");
+  assert.equal(applyShows({ lbPerAc: 4.5, unit: "lb/ac" }, true), "2041 g/ac");
+  assert.equal(applyShows({ lbPerAc: 2.5, unit: "lb/100 gal" }, false), "2.5 lb/100 gal");
+  assert.equal(applyShows({ lbPerAc: 2.5, unit: "lb/100 gal" }, true), "2.5 lb/100 gal");
+});
+```
+
+### 6. Verify
+
+```bash
+node --test src/lib/field/micro-rate.test.ts
+```
+
+- Apply Broadcast shows Zn 4.5 lb/ac and Mn 2.5 lb/100 gal. Foliar shows Zn about 2,041 g/ac and Mn 2.5 lb/100 gal.  
+- B and Fe say "No sourced rate" on Apply.  
+- After a petiole, the Plan Zn note says "Petiole says Low".  
+- The Mn row value and note do not overlap at 390px.

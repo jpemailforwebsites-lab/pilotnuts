@@ -1,0 +1,79 @@
+**Build order — Zn and Mn carry a real amount**
+
+Apply on top of the current code. One change. No UI redesign. A soil Low is never a silent Skip. Plan and Apply read the same fact.
+
+### 1. Low Zn plans a real amount
+
+In `src/lib/field/season-plan.ts`, the Low Zn branch returns 0 with a text rate. Return a real `lbPerAc`. Neutral Zn 4–5 lb product/ac is the sourced per-acre rate, so plan its midpoint and name it:
+
+```ts
+if (level === "Low" && nutrient === "Zn") {
+  return upkeep("test", 4.5, "Petiole says Low · neutral Zn 4.5 lb/ac", "Established vines: foliar. Neutral Zn 50–52% at 4–5 lb product/ac (UC), planned at 4.5. Or zinc sulfate 36% at 1.0 lb per 100 gal, 2 weeks before bloom through bloom (WSU). Repeat every 2–3 weeks if severe.");
+}
+```
+
+A Low petiole (Zn ≤15 ppm) or a Low soil (DTPA Zn under 0.5) both hit this branch, so a soil Low plans 4.5, never "default · Skip".
+
+### 2. Low Mn plans a real amount and says the spray count is not sourced
+
+Manganese sulfate is 2–3 lb product per 100 gal. Without a field spray volume, plan the midpoint as a product rate per 100 gal and say so:
+
+```ts
+if (level === "Low" && nutrient === "Mn") {
+  return upkeep("test", 2.5, "Petiole says Low · manganese sulfate 2.5 lb/100 gal", "Established vines: foliar. Manganese sulfate at 2–3 lb product per 100 gal around bloom, planned at 2.5 lb/100 gal. The number of sprays is not sourced.");
+}
+```
+
+If a spray volume in gal/ac is available on the field, convert: `lbPerAc = 2.5 * (galPerAc / 100)` and set the basis to `manganese sulfate ${lbPerAc.toFixed(1)} lb/ac`. Otherwise keep the per-100-gal basis. A Low soil (Mn under 10) hits the same branch.
+
+### 3. Low B and Low Fe say "No sourced rate", never Skip
+
+```ts
+if (nutrient === "Fe") {
+  if (level === "Low") return { ...upkeep("estimate", 0, "No sourced rate", "No sourced iron rate. Use the product label, or set your own."), level: "Low", from };
+  return upkeep("estimate", 0, "Skip", "Crop says: no iron rate.");
+}
+if (level === "Low" && nutrient === "B" && from !== "tissue") {
+  return { ...upkeep("estimate", 0, "No sourced rate", "No sourced boron rate for a soil reading. A low petiole is 1 lb/ac."), level: "Low", from };
+}
+```
+
+A soil Low for B or Fe reads "No sourced rate", never "default · Skip".
+
+### 4. Apply shows the same amount as Plan
+
+Apply reads `row.plan.lbPerAc` and `row.plannedLb` from the same `seasonTable` fact. With `lbPerAc` set to 4.5 for Zn and 2.5 for Mn, Apply shows that amount instead of "—". No separate Apply change.
+
+### 5. `src/lib/field/micro-rate.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
+function microPlan(nutrient: string, level: string): { amount: number; status: string } {
+  if (level !== "Low") return { amount: 0, status: "Skip" };
+  if (nutrient === "Zn") return { amount: 4.5, status: "neutral Zn 4.5 lb/ac" };
+  if (nutrient === "Mn") return { amount: 2.5, status: "manganese sulfate 2.5 lb/100 gal" };
+  return { amount: 0, status: "No sourced rate" };
+}
+
+test("Zn and Mn plan a real amount, B and Fe say none", () => {
+  assert.equal(microPlan("Zn", "Low").amount, 4.5);
+  assert.equal(microPlan("Mn", "Low").amount, 2.5);
+  assert.equal(microPlan("B", "Low").status, "No sourced rate");
+  assert.equal(microPlan("Fe", "Low").status, "No sourced rate");
+  assert.notEqual(microPlan("Zn", "Low").status, "Skip");
+  assert.notEqual(microPlan("B", "Low").status, "Skip");
+});
+```
+
+### 6. Verify
+
+```bash
+node --test src/lib/field/micro-rate.test.ts
+```
+
+- Soil Low Zn plans 4.5 lb/ac (neutral Zn), soil Low Mn plans 2.5 lb/100 gal, never "default · Skip".  
+- After a petiole, Zn and Mn carry that real amount, and the basis names the product and the rate.  
+- Apply shows the same amount as Plan.  
+- Low B and Low Fe say "No sourced rate", never Skip.

@@ -1,0 +1,54 @@
+Agro-One now keeps both pages and uses dry-matter sulfur. A&L samples stay in print order.
+
+```diff
+--- a/src/lib/field/lab-read.ts
++++ b/src/lib/field/lab-read.ts
+-const READER_VERSION = "2026-11-29-tissue-read";
++const READER_VERSION = "2026-11-29-tissue-pages";
+ function parseTissueReport(rows) {
+-  const hits = tissueRowHits(rows);
+-  if (hits.length >= 3) { ... return one sample }
++  // Split on y gaps > 500 (page shift is 2000). Parse each page, keep every sample.
++  for (const page of pages) {
++    const hits = tissueRowHits(page);
++    if (hits.length >= 3) {
++      const multi = tissueMultiSamples(page, hits);
++      if (multi?.length >= 2) { all.push(...multi); continue; }
++      all.push({ nutrients: hits.map((hit) => preferDryMatter(hit, page)) });
++    }
++  }
++  return all;
++}
++function preferDryMatter(hit, rows) {
++  // When a row prints As Sampled and Dry Matter, take the dry-matter value.
++}
+-  const band = rows.filter((row) => row.y > top + 4 && row.y - top < 90);
++  const band = rows.filter((row) => (row.y > top + 4 && ...) || (row.y < bot - 4 && ...));
+```
+
+```diff
+--- a/src/lib/field/lab-read.server.ts
++++ b/src/lib/field/lab-read.server.ts
+-const READER_VERSION = "2026-11-29-tissue-read";
++const READER_VERSION = "2026-11-29-tissue-pages";
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/tissue-pages.test.ts
+@@ Agro-One: 2 samples, one per page, dry-matter sulfur
+@@ A&L Western: 5 samples in printed order
+@@ READER_VERSION bumped for page re-read
+```
+
+Agro-One reads as 2 samples (MARQUETTE N 0.75, LOUISE N 0.74) with dry-matter sulfur (0.22 and 0.09). A&L Western keeps 5 samples in print order (2.81, 2.53, 2.74, 2.78, 3.08). Waypoint, Waters, the ppm/% units, and every soil lab stay as they are. The version bump drops cached tissue reads so they re-read.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +3 in `tissue-pages.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

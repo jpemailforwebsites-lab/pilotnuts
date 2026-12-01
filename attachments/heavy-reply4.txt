@@ -1,0 +1,109 @@
+**Build order — one change: only full proven layouts stay local; vision must not invent or shift**
+
+Apply on top of the attached source (`source-r4-slim.zip`).  
+No lab names. Local stays only for a full Ward-style stacked table, Agvise-style depth layers, and Agro-One-style tissue. Everything else goes to vision.
+
+### 1. `src/lib/field/lab-read.ts`
+
+**Stop a short or unit-less table from counting as proven.**  
+In `provenLocalRead`, replace the stacked block with this. A proven stacked read must have at least 16 nutrients per sample, and at least 4 main nutrients must carry a printed unit. A read with bare small numbers and empty units fails and goes to vision. Depth and tissue are unchanged.
+
+```ts
+const stacked = parseStackedTable(rows);
+if (stacked.length && stacked.every((s) => s.nutrients.length >= 16)) {
+  const read = normalizeLabRead({ samples: stacked }, kind);
+  if (!read.samples.length || read.samples.some((sample) => sample.fields.length < 16)) return null;
+  const main = new Set(["P", "K", "Ca", "Mg", "Na", "S", "Zn", "Mn", "Fe", "Cu", "B"]);
+  const unitful = read.samples.every((sample) =>
+    sample.fields.filter((f) => main.has(f.field) && f.unit.trim()).length >= 4,
+  );
+  if (!unitful) return null;
+  return localReadPassesGate(read) ? read : null;
+}
+return null;
+```
+
+**Bump the cache version** so an old local result cannot short-circuit:
+
+```ts
+const READER_VERSION = "2026-11-30-vision3";
+```
+
+**Early cache only trusts a model result.**  
+In `cachedLabRead`, accept only `source === "model"`. A previous proven local is recomputed; it is not reused from cache.
+
+```ts
+if (source !== "model") return null;
+```
+
+Do the same for the storage branch:
+
+```ts
+if (parsed.source !== "model") return null;
+```
+
+### 2. `src/lib/field/lab-read.server.ts`
+
+**Bump the same version:**
+
+```ts
+const READER_VERSION = "2026-11-30-vision3";
+```
+
+**Vision prompt.**  
+In `askVisionPage`, replace the user text with this. It requires every sample, exact digits, the printed unit, and no invented or shifted values.
+
+```ts
+"Read EVERY printed sample on this page. A multi-column or multi-zone report has one sample per column or zone — count the columns and return all of them, not just the first. For each sample, match each number to the column header directly above it. Do not shift a number into the next column. Keep the unit exactly as printed in that same column (ppm, lb/A, lbs/acre, %, meq/100g, mmolc, mmho/cm, dS/m, meq/L). Do not convert units and do not round. Copy the exact digits printed. If the cell under a nutrient is blank, omit that nutrient — never invent a value and never take a number from a % saturation, ESP, or neighboring column. Method is the printed name (Olsen, Bray, Mehlich-3, DTPA) or empty. Return JSON only."
+```
+
+Also add these two lines to `rules`:
+
+```ts
+"Never invent a value. A blank cell means omit that nutrient. Do not copy a number from a different heading, a % saturation column, or an ESP column.",
+"Copy the exact digits printed. Do not round 209 to 200 or 886 to 880. Copy the unit printed in the same column as the number.",
+```
+
+### 3. `src/components/field/soil-lab-import.tsx`
+
+**Ignore a non-model cache.**  
+The early cache check stays, but `cachedLabRead` now returns null unless the entry is tagged `"model"`, so a previous local result cannot show without a banner.
+
+**Send the layout text with the images so invented values can be dropped.**  
+Change the vision posts to include the layout text:
+
+```ts
+const bodies = await Promise.all(
+  images.map((image) => postLab({ kind, images: [image], text: layout.slice(0, 40_000), hash })),
+);
+```
+
+### 4. `src/lib/field/lab-read.server.ts` (vision result filter)
+
+After the vision pages return, drop any nutrient whose value string does not appear in the layout text that the client sent. In `labReadResponse`, after the vision pages are ready:
+
+```ts
+const text = typeof record?.text === "string" ? record.text : "";
+const filtered = text.trim()
+  ? ready.map((read) => dropUnprinted(read, text))
+  : ready;
+const read = combineLabReads(filtered.map(chunkOf), kind);
+```
+
+`dropUnprinted` already exists. A number that the PDF never prints is removed. A blank cell stays blank.
+
+### 5. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- Ward, Agvise depth, and Agro-One tissue still read locally.  
+- A short or unit-less table (the one that was staying local with P=2, K=2) no longer passes `provenLocalRead` and goes to vision.  
+- An old local cache is ignored.  
+- The vision prompt requires every column, the exact digits, the printed unit, and no invented values.  
+- A value whose digits are not in the page text is dropped before the check screen.  
+- No lab names and no other files changed.

@@ -1,0 +1,17 @@
+Math B2 root cause — Plan and Apply share one micronutrient amount
+
+Lab      77 tests, 77 pass, 0 fail, exit 0
+Field    1323 tests, 1292 pass, 31 fail, exit 1
+Insight  14 tests, 14 pass, 0 fail, exit 0
+Scripts  199 tests, 190 pass, 9 fail, exit 1
+Offline  4 tests, 4 pass, 0 fail, exit 0
+tsc      exit 0
+build    exit 0
+
+Low Zn is 4.5 lb/ac. The note says Soil or Petiole, matching the test that set it.
+Low Mn is 2.5 lb/100 gal. It converts to lb/ac only when a spray volume is stored.
+Apply foliar reads that same fact. Zn shows 2,041 g/ac. Mn shows 2.5 lb/100 gal.
+Low B and Low Fe say No sourced rate on Plan and on Apply.
+
+The 31 Field and 9 Script failures are the same pre-existing locks.
+Not published.

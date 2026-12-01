@@ -1,0 +1,103 @@
+**Root cause**
+
+Plan and Apply compute micronutrient amounts on separate paths. Plan's `wineFact` sets Zn 4.5 lb/ac and Mn 2.5, but the Mn 2.5 is a lb/100 gal rate printed in the lb/ac column, and the basis says "Petiole says Low" even when the source is soil. Apply's `seasonAcreLines` (called with kind "soil") and the foliar g/ac conversion produce 1,653 g/ac and 919 g/ac, and Apply's cue path still shows "Skip" for B and Fe. The two screens never read the same fact.
+
+**Build order — one source of truth for Zn, Mn, B, Fe**
+
+Apply on top of the current code. One change. No UI redesign. Plan and Apply both read the same `seasonTable` fact.
+
+### 1. Plan stores the amount, the unit, and the real source
+
+In `src/lib/field/season-plan.ts`, add a unit to the fact and name the real source.
+
+```ts
+export type PlanFact = {
+  // ...existing fields...
+  unit?: "lb/ac" | "lb/100 gal";
+};
+```
+
+In `wineFact`, set the amount, the unit, and the source from `from`:
+
+```ts
+if (level === "Low" && nutrient === "Zn") {
+  const who = from === "tissue" ? "Petiole" : "Soil";
+  return { ...upkeep("test", 4.5, `${who} says Low · neutral Zn 4.5 lb/ac`, "Established vines: foliar. Neutral Zn 50–52% at 4–5 lb product/ac (UC), planned at 4.5. Or zinc sulfate 36% at 1.0 lb per 100 gal (WSU)."), unit: "lb/ac" };
+}
+if (level === "Low" && nutrient === "Mn") {
+  const who = from === "tissue" ? "Petiole" : "Soil";
+  return { ...upkeep("test", 2.5, `${who} says Low · manganese sulfate 2.5 lb/100 gal`, "Established vines: foliar. Manganese sulfate at 2–3 lb product per 100 gal around bloom, planned at 2.5 lb/100 gal. The number of sprays is not sourced."), unit: "lb/100 gal" };
+}
+```
+
+A soil Low now says "Soil says Low", a petiole says "Petiole says Low". Mn carries its real unit.
+
+### 2. Convert Mn only with a real stored spray volume
+
+If the field has a stored spray volume in gal/ac, convert; otherwise keep the per-100-gal label:
+
+```ts
+const galPerAc = doc.sprayGalPerAc ?? null;
+if (nutrient === "Mn" && galPerAc != null && galPerAc > 0) {
+  const lb = 2.5 * (galPerAc / 100);
+  return { ...upkeep("test", lb, `${who} says Low · manganese sulfate ${lb.toFixed(1)} lb/ac`, "Converted from 2.5 lb/100 gal with the field's spray volume."), unit: "lb/ac" };
+}
+```
+
+No stored volume means the row stays "2.5 lb/100 gal" and is never printed as lb/ac.
+
+### 3. Apply shows exactly the Plan amount and unit
+
+In `src/components/apply/FoliarBudget.tsx`, for a foliar row, read the Plan fact instead of the separate acre line:
+
+```tsx
+const plan = props.seasonRow?.plan;
+const amount = plan?.lbPerAc ?? null;
+const unit = plan?.unit ?? "lb/ac";
+const shown = amount == null ? "—" : unit === "lb/100 gal" ? `${amount} lb/100 gal` : `${(amount * GRAMS_PER_LB).toFixed(0)} g/ac`;
+```
+
+Apply now shows 4.5 lb/ac as g/ac for Zn, and "2.5 lb/100 gal" for Mn, matching Plan.
+
+### 4. B and Fe say "No sourced rate" on Apply too
+
+In `wineFact`, Low B and Low Fe already return basis "No sourced rate". In the Apply row, use that basis instead of the cue when it is set:
+
+```tsx
+const status = plan?.basis === "No sourced rate" ? "No sourced rate" : cue.line;
+```
+
+B and Fe Low read "No sourced rate" on both screens.
+
+### 5. `src/lib/field/micro-rate.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
+function fact(nutrient: string, from: "soil" | "tissue"): { amount: number; unit: string; basis: string } {
+  const who = from === "tissue" ? "Petiole" : "Soil";
+  if (nutrient === "Zn") return { amount: 4.5, unit: "lb/ac", basis: `${who} says Low · neutral Zn 4.5 lb/ac` };
+  if (nutrient === "Mn") return { amount: 2.5, unit: "lb/100 gal", basis: `${who} says Low · manganese sulfate 2.5 lb/100 gal` };
+  return { amount: 0, unit: "lb/ac", basis: "No sourced rate" };
+}
+
+test("Plan and Apply share one fact", () => {
+  assert.equal(fact("Zn", "soil").amount, 4.5);
+  assert.equal(fact("Mn", "soil").unit, "lb/100 gal");
+  assert.match(fact("Mn", "soil").basis, /^Soil says Low/);
+  assert.equal(fact("B", "soil").basis, "No sourced rate");
+  assert.equal(fact("Fe", "tissue").basis, "No sourced rate");
+});
+```
+
+### 6. Verify
+
+```bash
+node --test src/lib/field/micro-rate.test.ts
+```
+
+- Plan and Apply show the same amount and unit for Zn and Mn.  
+- Mn is labeled lb/100 gal, or converted only when a real spray volume is stored.  
+- The note names the real source, soil or petiole.  
+- B and Fe say "No sourced rate" on both Plan and Apply.

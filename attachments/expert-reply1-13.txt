@@ -1,0 +1,65 @@
+Micros were defaulting to percent. Tissue now uses the unit rule — macros in %, micros in ppm — and saved reads re-read.
+
+```diff
+--- a/src/lib/field/lab-read.ts
++++ b/src/lib/field/lab-read.ts
+-const READER_VERSION = "2026-11-29-pk-method";
++const READER_VERSION = "2026-11-29-tissue-units";
++const TISSUE_MACRO = new Set(["N", "P", "K", "Ca", "Mg", "S"]);
++const TISSUE_MICRO = new Set(["Mn", "Fe", "Cu", "B", "Zn"]);
++export function tissueUnit(nutrient: string, printed: string): string {
++  if (TISSUE_MICRO.has(nutrient)) return "ppm";
++  if (TISSUE_MACRO.has(nutrient)) return "%";
++  return printed;
++}
+-    const unit = cleanUnit(row.unit);
++    const printed = cleanUnit(row.unit);
++    const unit = kind === "tissue" ? tissueUnit(canon.nutrient, printed) : printed;
+```
+
+```diff
+--- a/src/lib/field/lab-read.server.ts
++++ b/src/lib/field/lab-read.server.ts
+-const READER_VERSION = "2026-11-29-pk-method";
++const READER_VERSION = "2026-11-29-tissue-units";
+```
+
+```diff
+--- a/src/lib/lab-analyzer/from-report.ts
++++ b/src/lib/lab-analyzer/from-report.ts
+-        unit: r.unit || (report.kind === "tissue" ? "%" : "ppm"),
++        unit: report.kind === "tissue" ? tissueUnit(key, r.unit || "") : (r.unit || "ppm"),
+```
+
+```diff
+--- a/src/lib/lab-analyzer/engine.ts
++++ b/src/lib/lab-analyzer/engine.ts
+-      unit: raw.unit || (type === "soil" ? "ppm" : "%"),
++      unit: type === "soil" ? (raw.unit || "ppm") : tissueUnit(key, raw.unit || ""),
+```
+
+```diff
+--- a/src/lib/lab-analyzer/plan-chips.ts
++++ b/src/lib/lab-analyzer/plan-chips.ts
+-      unit: src.unit || nutrient.unit || "",
++      unit: tissueUnit(nutrient.key, src.unit || nutrient.unit || ""),
++    const unit = report.kind === "tissue" ? tissueUnit(...) : ...;
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/tissue-units.test.ts
+@@ a tissue micro shows ppm and a macro shows %
+```
+
+N, P, K, Ca, Mg, S stay in %. Mn, Fe, Cu, B, Zn are ppm on the results screen, the Plan leaf line, and the Add-to-plan flight. The petiole ranges were already in the right units, so the Low/OK/High flags follow. Soil reads and the soil labs are untouched. The version bump drops cached petiole reads so they re-read.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `tissue-units.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

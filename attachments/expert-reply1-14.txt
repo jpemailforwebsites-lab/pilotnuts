@@ -1,0 +1,45 @@
+The tissue reader was using the soil column parser. It now has its own path that handles row and column layouts, and counts real samples.
+
+```diff
+--- a/src/lib/field/lab-read.ts
++++ b/src/lib/field/lab-read.ts
+-const READER_VERSION = "2026-11-29-tissue-units";
++const READER_VERSION = "2026-11-29-tissue-read";
++function parseTissueReport(rows): { label, nutrients }[] {
++  // Row-based: nutrient name + first number to its right (skips ranges/ratios).
++  // Multi-sample: only when sample labels sit above the value columns.
++  // Column-based fallback: closest header row wins, so Na/Cl below don't block K/Cu.
++}
+-  const samples = depthLabels.size >= 2 ? parseDepthRows(rows) : parseColumnTable(rows);
++  const samples = kind === "tissue" ? parseTissueReport(rows) : (depthLabels.size >= 2 ? parseDepthRows(rows) : parseColumnTable(rows));
++  if (/^nitrogen|^n$/.test(n)) return "N";  // fieldFromText
+```
+
+```diff
+--- a/src/lib/field/lab-read.server.ts
++++ b/src/lib/field/lab-read.server.ts
+-const READER_VERSION = "2026-11-29-tissue-units";
++const READER_VERSION = "2026-11-29-tissue-read";
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/tissue-read.test.ts
+@@ Waypoint tissue: 1 sample, every printed value
+@@ Waters tissue: 1 sample, N K Cu found
+@@ Agro-One petiole: 1 sample, .75 with no leading zero
+@@ A&L Western tissue: 5 samples, N found on each
+@@ READER_VERSION bumped for tissue re-read
+```
+
+Waypoint reads as 1 sample with every value (N 4.33 through Cu 8). Waters finds N, K and Cu. Agro-One reads ".75" as 0.75. A&L Western counts 5 samples, each with N. The ppm/% units stay. Soil reading and the soil labs are untouched. The version bump drops cached tissue reads so they re-read.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +5 in `tissue-read.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

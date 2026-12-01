@@ -1,0 +1,67 @@
+```typescript
+// src/lib/field/lab-read.ts
+
+const READER_VERSION = "2026-11-30-ward";
+
+/** Prefer stacked header (Ward) first. Partial reads return empty so the model reads it. */
+function chooseSoilSamples(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const stacked = parseStackedTable(rows);
+  if (stacked.length && stacked.every((s) => s.nutrients.length >= 8)) return stacked;
+  const layout = detectLayout(rows);
+  if (layout === "table") {
+    const table = parseCleanTable(rows);
+    if (table.length && table.every((s) => s.nutrients.length >= 4)) return table;
+  }
+  if (layout === "namevalue") {
+    const named = parseNameValue(rows);
+    if (named.length && named[0]!.nutrients.length >= 5) return named;
+  }
+  return [];
+}
+
+/** Stacked-header table (Ward): collect nutrient names from all nearby header rows, match by x. Accept only a full read. */
+function parseStackedTable(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const dataRows = rows.filter((row) => {
+    const nums = row.items.filter((item) => numberIn(item.str) && !DEPTH_RE.test(item.str));
+    return nums.length >= 6;
+  });
+  if (!dataRows.length) return [];
+  const found: { y: number; nutrients: { field: string; value: string; unit: string; method: string }[] }[] = [];
+  for (const data of dataRows) {
+    const headerRows = rows.filter((row) => Math.abs(row.y - data.y) > 2 && Math.abs(row.y - data.y) < 100 && row.items.filter((item) => numberIn(item.str)).length < 4);
+    const cols: { x: number; field: string; unit: string }[] = [];
+    for (const header of headerRows) {
+      for (const item of header.items) {
+        const field = fieldFromText(item.str);
+        if (!field) continue;
+        const unit = unitOf(item.str);
+        const near = cols.find((col) => Math.abs(col.x - item.x) < 16);
+        if (near) { if (field === "Buffer pH" || field.startsWith("Base sat")) near.field = field; if (unit) near.unit = unit; }
+        else cols.push({ x: item.x, field, unit });
+      }
+    }
+    if (cols.length < 6) continue;
+    cols.sort((a, b) => a.x - b.x);
+    const nutrients: { field: string; value: string; unit: string; method: string }[] = [];
+    const used = new Set<PosItem>();
+    for (const col of cols) {
+      const candidates = data.items.filter((item) => !used.has(item) && numberIn(item.str) && Math.abs(item.x - col.x) < 20);
+      if (!candidates.length) continue;
+      const hit = candidates.sort((a, b) => Math.abs(a.x - col.x) - Math.abs(b.x - col.x))[0]!;
+      used.add(hit);
+      if (nutrients.some((row) => row.field === col.field)) continue;
+      const unit = unitOf(hit.str) || col.unit || "";
+      nutrients.push({ field: col.field, value: numberIn(hit.str), unit, method: "" });
+    }
+    if (nutrients.length >= 8) found.push({ y: data.y, nutrients });
+  }
+  found.sort((a, b) => a.y - b.y);
+  return found.map(({ nutrients }) => ({ label: "", nutrients }));
+}
+
+// soil-real-pdf.test.ts — Ward tests restored to expect full values:
+// Ward-1: pH 7.8, salts 0.44, OM 4.7, P 5.1, K 229, Ca 4566, Mg 259, S 8.0
+// Ward-2: pH 8.3, salts 0.16, OM 2.5, P 5.4, K 320, Ca 1791, Mg 132, S 6.2
+// Ward-4: pH 7.6, salts 0.42, OM 3.8, P 4.8, K 277, Ca 3387, Mg 220, S 8.6
+// Ward-3: two samples, pH 7.9 then 7.0, S 5.4 / 10.0
+```

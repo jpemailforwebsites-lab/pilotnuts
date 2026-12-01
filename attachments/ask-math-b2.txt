@@ -1,0 +1,8 @@
+TerraVine Plan/Apply: zinc and manganese must plan a real amount. One batch, no UI redesign.
+Bug: Zn and Mn show "Needed - Spray now" or "Low - Needed" with 0 planned ("No sourced rate"); soil Zn 0.21, B 0.32, Fe 4.2 Low stay Skip.
+Sourced rates (Delve, UC Raisin Manual ch.14, WSU, OSU EM111E):
+- Low: bloom petiole Zn 15 ppm or less, Mn under 20 ppm; soil DTPA Zn under 0.5 ppm, Mn under 10 ppm.
+- Established vines: foliar, not soil. Zn 2 weeks before bloom through bloom: zinc sulfate 36% 1.0 lb per 100 gal (WSU, before and after bloom), or neutral Zn 50-52% 4-5 lb product/ac (UC); repeat every 2-3 weeks if severe. Mn around bloom: manganese sulfate 2-3 lb product per 100 gal.
+- Pre-plant only: soil Zn 20-30 lb elemental/ac if under 0.8 ppm; Mn 4 lb elemental/ac if under 10 ppm.
+- Number of Mn sprays isn't sourced; say so, never invent it. Fe and B with no sourced rate: say "No sourced rate".
+Give me a complete build order for the Build chat.

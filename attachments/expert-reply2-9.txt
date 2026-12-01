@@ -1,0 +1,38 @@
+The sheet was computing acres from vines, so 0 vines made acres 0 and the t/ac line never appeared. It now uses the same map acres the header shows.
+
+```diff
+--- a/src/components/field/book-pages.tsx
++++ b/src/components/field/book-pages.tsx
+-  const vines = vinesOnVarietal(doc, varietal.id).planted;
+-  const acres = vines * cellAcres(doc.vineFt, doc.rowFt);
++  const vines = vinesOnVarietal(doc, varietal.id).planted;
++  const group = mapBudgetGroups(doc).find((item) => item.id === `varietal:${varietal.id}`);
++  const acres = group && group.acres > 0 ? group.acres : vines * cellAcres(doc.vineFt, doc.rowFt);
+```
+
+```diff
+--- a/src/components/field/book-pages.tsx
++++ b/src/components/field/book-pages.tsx
+-        <button type="button" className="btn btn-primary btn-lg" disabled={!props.editor} onClick={save}>Save</button>
++        <button type="button" className="btn btn-primary btn-lg" onClick={save}>Save</button>
+```
+
+0.6 t on 0.12 ac saves and shows 5.00 t/ac. The header acres are used even when vines read 0.
+
+**Test**
+
+```diff
+--- a/src/lib/field/yield-total.test.ts
++++ b/src/lib/field/yield-total.test.ts
+@@ Last season yield uses map acres even when vines are 0
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `yield-total.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

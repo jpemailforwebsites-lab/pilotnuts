@@ -1,0 +1,89 @@
+**Build order — FGL fix: stacked local only when both parsers agree**
+
+Apply on top of the current source (`source-r6`, fix 5 live).  
+Keep every other part of fix 5 as it is. No lab names.
+
+### 1. `src/lib/field/lab-read.ts`
+
+**Bump the cache version** so an old FGL local read is not reused:
+
+```ts
+const READER_VERSION = "2026-11-30-vision5";
+```
+
+**Replace the stacked block in `provenLocalRead`** with this. Depth and tissue are unchanged.
+
+```ts
+const stacked = parseStackedTable(rows);
+if (!(stacked.length && stacked.every((s) => s.nutrients.length >= 16))) return null;
+if (detectLayout(rows) !== "table") return null;
+const clean = parseCleanTable(rows);
+if (clean.length !== stacked.length) return null;
+const main = new Set(["P", "K", "Ca", "Mg", "Na", "S", "Zn", "Mn", "Fe", "Cu", "B"]);
+const same = (a: string, b: string) => {
+  const na = numberIn(a), nb = numberIn(b);
+  return na === nb || (na !== "" && nb !== "" && parseFloat(na) === parseFloat(nb));
+};
+for (let i = 0; i < stacked.length; i += 1) {
+  for (const field of main) {
+    const left = stacked[i]!.nutrients.find((n) => n.field === field);
+    const right = clean[i]!.nutrients.find((n) => n.field === field);
+    if (!left || !right) continue;
+    if (!same(left.value, right.value)) return null;
+  }
+}
+const read = normalizeLabRead({ samples: stacked }, kind);
+if (!read.samples.length || read.samples.some((sample) => sample.fields.length < 16)) return null;
+const unitful = read.samples.every((sample) =>
+  sample.fields.filter((f) => main.has(f.field) && f.unit.trim()).length >= 4,
+);
+if (!unitful) return null;
+return localReadPassesGate(read) ? read : null;
+```
+
+A name-value page is not `"table"`, so `detectLayout` fails and it returns null. A real stacked table is `"table"`, and the two parsers agree, so it stays local.
+
+### 2. `src/lib/field/lab-read.server.ts`
+
+Bump the same version:
+
+```ts
+const READER_VERSION = "2026-11-30-vision5";
+```
+
+### 3. `src/lib/field/lab-read.test.ts`
+
+Import `provenLocalRead` and add this test:
+
+```ts
+test("provenLocalRead stays local only for a real stacked table", () => {
+  const names = ["pH", "P", "K", "Ca", "Mg", "S", "Zn", "B", "Mn", "Fe", "Cu", "Na", "Cl", "OM", "CEC", "N"];
+  const values = ["7.6", "5.1", "229", "4566", "259", "8.0", "0.16", "0.41", "1.0", "2.8", "0.51", "12", "5.9", "4.7", "25.6", "1.1"];
+  const header = names.map((str, i) => ({ str, x: 40 + i * 40, y: 100 }));
+  const data = values.map((str, i) => ({ str, x: 40 + i * 40, y: 130 }));
+  const table = provenLocalRead([...header, ...data], "soil");
+  assert.ok(table, "a real stacked table stays local");
+
+  const nameValue = [
+    { str: "pH", x: 20, y: 100 }, { str: "7.60", x: 120, y: 100 },
+    { str: "Phosphorus-P2O5", x: 20, y: 120 }, { str: "6.09", x: 160, y: 120 }, { str: "Lbs/1000ft", x: 200, y: 120 },
+    { str: "Potassium-K2O", x: 20, y: 140 }, { str: "68.3", x: 160, y: 140 }, { str: "Lbs/1000ft", x: 200, y: 140 },
+    { str: "Calcium", x: 20, y: 160 }, { str: "460", x: 160, y: 160 }, { str: "Lbs/1000ft", x: 200, y: 160 },
+    { str: "Magnesium", x: 20, y: 180 }, { str: "97.6", x: 160, y: 180 }, { str: "Lbs/1000ft", x: 200, y: 180 },
+  ];
+  assert.equal(provenLocalRead(nameValue, "soil"), null);
+});
+```
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- The new test passes: the stacked table stays local, the name-value rows return null.  
+- Ward, Agvise depth, and Agro-One tissue still read locally.  
+- No other files or functions are changed.

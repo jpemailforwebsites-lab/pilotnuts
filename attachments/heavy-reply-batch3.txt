@@ -1,0 +1,116 @@
+**Build order — history decimals, adjust reason, lots match on hand**
+
+Apply on top of the current code. One change. No publish.  
+Reuse the app's existing styles. Change nothing else.
+
+### 1. History amounts at exactly 2 decimals
+
+`formatAmount` in `src/lib/units.ts` uses 0, 1, or 2 decimals by size, so 5.80 shows as 5.8 and 10.00 shows as 10.0. Add a fixed form and use it in the product sheet and the Log.
+
+In `src/lib/units.ts`:
+
+```ts
+export function formatAmountFixed(amount: number, unit: string): string {
+  const n = Number.isFinite(amount) ? amount : 0;
+  return `${n.toFixed(2)} ${unit}`;
+}
+```
+
+In `src/components/stock/ProductLotsSheet.tsx`, where a used amount is rendered, use `formatAmountFixed`. Round the nutrient line too:
+
+```tsx
+function roundNutrient(text: string): string {
+  return text.replace(/(\d+\.\d{3,})/g, (match) => Number(match).toFixed(2));
+}
+```
+
+```tsx
+{send.amountLabel !== "—" ? <b style={{ display: "block" }}>{roundNutrient(send.amountLabel)}</b> : null}
+{nutrients ? <small style={{ color: "#9caf88" }}>{roundNutrient(nutrients)}</small> : null}
+```
+
+In `src/components/stock/MovementLog.tsx`, render the amount with `formatAmountFixed`:
+
+```tsx
+<span style={{ color: m.quantity >= 0 ? "#3D9A55" : "#c45c4a", fontWeight: 600, whiteSpace: "nowrap" }}>{m.quantity >= 0 ? "+" : ""}{formatAmountFixed(m.quantity, m.unit)}</span>
+```
+
+### 2. Adjust reason in the Log
+
+`recordAdjusted` already stores `reason`. The Log shows `sourceLabel` ("Adjust") and never the reason. Show the reason for an Adjusted row.
+
+In `src/components/stock/MovementLog.tsx`:
+
+```tsx
+<div style={{ fontSize: 12, color: "#9caf88", overflowWrap: "anywhere" }}>
+  {formatDay(movementDay(m))}
+  {m.type === "Adjusted" && m.reason ? ` · ${m.reason}` : m.sourceLabel ? ` · ${m.sourceLabel}` : m.reason ? ` · ${m.reason}` : ""}
+  {example ? " · ex." : ""}
+</div>
+```
+
+### 3. Lots add up to on hand
+
+`onHandByLot` only counts movements that carry a `lotId`. The adjust movement has none, so the product on hand changes and the lot does not. Attach the adjust to the used-next lot.
+
+In `src/lib/stock/ledger.ts`, give `recordAdjusted` an optional lot:
+
+```ts
+export function recordAdjusted(productId: string, qty: number, unit: string, reason: string, lotId?: string): Movement {
+  return {
+    id: crypto.randomUUID(),
+    productId,
+    type: "Adjusted",
+    quantity: qty,
+    unit,
+    date: new Date().toISOString().slice(0, 10),
+    reason,
+    sourceLabel: "Adjust",
+    ...(lotId ? { lotId } : {}),
+  };
+}
+```
+
+Where Adjust qty saves (the handler that calls `recordAdjusted` or `pushMoves`), pass the used-next lot id:
+
+```ts
+const nextLot = lotsForProduct(lots, productId, movements, today)[0];
+pushMoves([recordAdjusted(productId, delta, unit, reason, nextLot?.id)]);
+```
+
+A single lot then moves by the same delta as the product, so the lots add up to on hand. It is a stored movement, so it survives a reload.
+
+### 4. `src/lib/field/stock-ui.test.ts`
+
+Add:
+
+```ts
+import { formatAmountFixed } from "../units.ts";
+import { recordAdjusted, onHand, onHandByLot } from "../stock/ledger.ts";
+
+test("history is 2 decimals, adjust keeps the reason, lots match on hand", () => {
+  assert.equal(formatAmountFixed(0.353846, "lb"), "0.35 lb");
+  assert.equal(formatAmountFixed(5.8, "lb"), "5.80 lb");
+  assert.equal(formatAmountFixed(10, "lb"), "10.00 lb");
+  const move = recordAdjusted("p", -5.8, "lb", "Spilled 2 packs in barn", "lot-1");
+  assert.equal(move.reason, "Spilled 2 packs in barn");
+  assert.equal(move.lotId, "lot-1");
+  const moves = [
+    { id: "a", productId: "p", lotId: "lot-1", type: "Received" as const, quantity: 37.5, unit: "lb", date: "2026-11-30" },
+    move,
+  ];
+  assert.equal(onHand(moves, "p"), 31.7);
+  assert.equal(onHandByLot(moves, "lot-1"), 31.7);
+});
+```
+
+### 5. Verify
+
+```bash
+node --test src/lib/field/stock-ui.test.ts
+```
+
+- Every history amount in the product sheet and the Log shows exactly 2 decimals.  
+- The Log's Adjust row shows the reason the user typed.  
+- After Adjust qty, the lots add up to on hand, and it survives a reload.  
+- Nothing else changes.

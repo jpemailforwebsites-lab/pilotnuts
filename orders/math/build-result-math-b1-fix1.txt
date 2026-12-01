@@ -1,0 +1,18 @@
+Math B1 fix 1 — petiole moves planned N, P, K, and Mg
+
+Lab      77 tests, 77 pass, 0 fail, exit 0
+Field    1322 tests, 1291 pass, 31 fail, exit 1
+Insight  14 tests, 14 pass, 0 fail, exit 0
+Scripts  199 tests, 190 pass, 9 fail, exit 1
+Offline  4 tests, 4 pass, 0 fail, exit 0
+tsc      exit 0
+build    exit 0
+
+Bloom petiole total N: 0.60% plans 20, 1.60% plans fruit removal, 2.80% plans 0.
+Low petiole P plans 15 lb/ac. Low petiole K plans 100 lb/ac, even when soil K is high.
+Low Mg says No sourced rate, not Skip and not fruit removal.
+An own target row says Your target.
+Order stays own target, then petiole, then soil, then crop.
+
+The 31 Field and 9 Script failures are the same pre-existing locks.
+Not published.

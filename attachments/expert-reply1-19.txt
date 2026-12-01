@@ -1,0 +1,29 @@
+Field setup now scrolls, and the content clears the tab bar so Valves and Alerts can be reached.
+
+```diff
+--- a/src/season-ui.css
++++ b/src/season-ui.css
++/* Field setup scrolls so Valves and Alerts clear the tab bar */
++.fs-cover{overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior-y:contain;scrollbar-width:none}
++.fs-cover::-webkit-scrollbar{display:none}
++.fs-cover .fx-page{flex:none;height:auto;min-height:100%;max-height:none;overflow:visible}
++.fs-cover .fx-body{flex:none;height:auto;overflow:visible;padding-bottom:calc(var(--tabbar-h, 64px) + var(--safe-bottom, 0px) + 24px)}
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/field-setup-scroll.test.ts
+@@ Field setup scrolls so Valves and Alerts clear the tab bar
+```
+
+The cover is the scroll container, the page grows with its content, and the bottom padding keeps the last section above the tab bar. No scrollbar is shown.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `field-setup-scroll.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

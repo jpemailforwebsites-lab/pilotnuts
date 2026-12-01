@@ -1,0 +1,51 @@
+High soil K now cuts the planned K, and the yield sheet shows the saved value.
+
+**1. High soil K**
+
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+-if ((nutrient === "P" || nutrient === "K") && from !== "tissue" && soilPpm != null && (yieldKnown || pkSoilClass(nutrient, soilPpm) === "Low")) {
++if ((nutrient === "P" || nutrient === "K") && from !== "tissue" && soilPpm != null && (yieldKnown || pkSoilClass(nutrient, soilPpm) !== "Fine")) {
+```
+
+K 320 is High, so the budget is 0 (existing ×0 rule) and the source is "test", not "estimate". The "default" tag goes away. No new numbers.
+
+**2. Yield sheet**
+
+```diff
+--- a/src/components/field/plan-screen.tsx
++++ b/src/components/field/plan-screen.tsx
++  typedYieldTons,
++  const entered = typedYieldTons(props.doc, props.scopeId, props.season);
+-      {rows.length === 0 ? <p>not saved</p> : rows.map((row) => (
++      {rows.length === 0 && entered == null ? <p>not saved</p> : null}
++      {entered != null ? <p><b>{entered} t/ac</b> <span className="sp-meta">your estimate</span></p> : null}
++      {rows.length === 0 ? null : rows.map((row) => (
+```
+
+After Save yield, the sheet shows the saved tons instead of "not saved".
+
+**Tests**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/pk-high-soil.test.ts
+@@ high soil K sets the budget to 0 even without a yield
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/yield-sheet-saved.test.ts
+@@ Yield sheet shows the saved typed yield, not only harvests
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +2 in `pk-high-soil.test.ts` and `yield-sheet-saved.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

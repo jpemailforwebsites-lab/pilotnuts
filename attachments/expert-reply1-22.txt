@@ -1,0 +1,45 @@
+Estimated acres now carry the "est." label on Plan, New field, and Apply.
+
+```diff
+--- a/src/components/field/plan-screen.tsx
++++ b/src/components/field/plan-screen.tsx
+-{planVarietal.name} · {summary.vines.toLocaleString("en-US")} vines · {summary.acres.toFixed(2)} ac
++{planVarietal.name} · {summary.vines.toLocaleString("en-US")} vines · {summary.acres.toFixed(2)} ac{summary.override ? "" : " est."}
+-{scopeName} · {summary.vines.toLocaleString("en-US")} vines · {summary.acres.toFixed(2)} ac
++{scopeName} · {summary.vines.toLocaleString("en-US")} vines · {summary.acres.toFixed(2)} ac{summary.override ? "" : " est."}
+```
+
+```diff
+--- a/src/components/field/new-field-sheet.tsx
++++ b/src/components/field/new-field-sheet.tsx
+-{acres != null ? ` · ${acres.toFixed(2)} ac` : ""}
++{acres != null ? ` · ${acres.toFixed(2)} ac est.` : ""}
+-{countAcres != null ? ` · ${countAcres.toFixed(2)} ac` : ""}
++{countAcres != null ? ` · ${countAcres.toFixed(2)} ac est.` : ""}
+```
+
+```diff
+--- a/src/components/apply/ApplyComposer.tsx
++++ b/src/components/apply/ApplyComposer.tsx
++const estLabel = doc && !scopeSummary(doc, "field").override ? " est." : "";
+-const scopeText = ... `${scopeNames} · ${formatFixed(scopeArea, ...)} ${areaSuffix(...)}`
++const scopeText = ... `${scopeNames} · ${formatFixed(scopeArea, ...)} ${areaSuffix(...)}${estLabel}`
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/acres-est-label.test.ts
+@@ Plan and New field label estimated acres with est.
+```
+
+Estimates show "est." on Plan, New field, and Apply. When the user has entered their own acreage, the label is omitted.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `acres-est-label.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

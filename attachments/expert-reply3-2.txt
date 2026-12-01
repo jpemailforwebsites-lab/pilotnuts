@@ -1,0 +1,45 @@
+A whole-field send now spreads over the varietals' acres only. Every screen shows the same rate.
+
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+-  const fieldAcres = scopeSummary(input.doc, "field").acres;
+   const total = acres.reduce((sum, n) => sum + n, 0);
+-  // Covered blocks still sum to the full send. A partial planting uses varietal acres / field acres, ...
+-  const rate = fieldAcres > 0 ? nLb / fieldAcres : 0;
++  // A whole-field send spreads over the varietals' acres only. Every log gets the same lb/ac.
++  const weights = acres.map((n) => (total > 0 ? n / total : 0));
++  const rate = total > 0 ? nLb / total : 0;
+```
+
+```diff
+--- a/src/lib/field/season-plan.ts
++++ b/src/lib/field/season-plan.ts
+ export function applyBudgetAcres(...) {
++  if (whole) {
++    const varietalAcres = activeVarietals(doc).reduce((sum, item) => sum + scopeSummary(doc, item.id).acres, 0);
++    if (varietalAcres > 0) return varietalAcres;
++  }
+   ...
+ }
+```
+
+1.5 lb of 12% N (0.18 lb N) on varietals covering 0.16 ac is 1.125 lb/ac. Apply's preview, Plan, each varietal chip, and Data all show about +1.1. Acres outside the varietals have no plan.
+
+**Test**
+
+```diff
+--- /dev/null
++++ b/src/lib/field/whole-field-varietal-acres.test.ts
+@@ whole-field send: lb/ac = product lb / total varietal acres
+```
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `whole-field-varietal-acres.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

@@ -1,0 +1,26 @@
+The status now uses the displayed stage. With no stage mark it still reads Dormant, so a round-trip no longer changes the words.
+
+```diff
+--- a/src/components/field/plan-screen.tsx
++++ b/src/components/field/plan-screen.tsx
+-            const stageName = fieldStage(doc, season);
++            const stageName = fieldStage(doc, season) ?? "Dormant";
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/stage-status-stable.test.ts
+@@ Dormant status is the same with or without a stage mark
+```
+
+Before, no mark meant the plan basis ("Petiole says enough · upkeep"). After a Budbreak round-trip, the Dormant mark switched the row to the pace tag ("Needed · Good time"). Now both paths use Dormant, so the words stay put. Amounts are unchanged.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +1 in `stage-status-stable.test.ts`. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

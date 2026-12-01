@@ -1,0 +1,41 @@
+{
+  "url": "http://127.0.0.1:8081/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "FieldView",
+      "hasCanvas": false,
+      "bodyTextLen": 9,
+      "bodyTextHash": "d5740258f2804187670f1602eca707baf52471ab74ad40261cf4bcbc1e27cb38",
+      "bodyTextPrefix": "FIELDVIEW",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "FieldView",
+      "hasCanvas": false,
+      "bodyTextLen": 9,
+      "bodyTextHash": "d5740258f2804187670f1602eca707baf52471ab74ad40261cf4bcbc1e27cb38",
+      "bodyTextPrefix": "FIELDVIEW",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-built.json",
+  "divergesFromBaseline": true,
+  "baselineReasons": [
+    "desktop: body text replaced (similar length, page start changed)",
+    "mobile: body text replaced (similar length, page start changed)"
+  ]
+}

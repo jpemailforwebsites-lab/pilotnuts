@@ -1,0 +1,16 @@
+/* LABOR-NO-VALVE (build 3): compact Post labor sheet (labor-sheet.tsx LaborSheet, .fx-labor-compact only).
+   Layout and spacing only. Reuses existing values: 4/6/8px gaps, 44px tap height (--tap), the 12px
+   tile radius and the 12px tile label from styles.css. No new colors, fonts or sizes. */
+.fx-labor-compact .fx-post-head { padding-bottom: 4px; }
+.fx-labor-compact .fx-post-body { gap: 4px; padding-top: 4px; padding-bottom: 8px; }
+.fx-labor-compact .fx-me { margin: 0; }
+.fx-labor-compact .fx-k { margin-bottom: 4px; }
+.fx-labor-compact .fx-post-body > .fx-k,
+.fx-labor-compact .scope-row > .fx-k { margin: 0; }
+.fx-labor-compact .fx-post-body > .scope-row,
+.fx-labor-compact .fx-cat-block { margin-bottom: 4px; }
+.fx-labor-compact .fx-cat-grid { gap: 6px; }
+.fx-labor-compact .fx-cat-grid button { min-height: 44px; flex-direction: row; gap: 4px; padding: 0 4px; }
+.fx-labor-compact .fx-cat-grid button i { display: none; }
+.fx-labor-compact .fx-post-split { align-items: end; }
+.fx-labor-compact .fx-date-pills { flex-wrap: nowrap; align-items: center; min-height: 44px; }

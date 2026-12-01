@@ -1,0 +1,78 @@
+```diff
+--- a/src/lib/field/lab-read.ts
++++ b/src/lib/field/lab-read.ts
+@@ -384,6 +384,23 @@
+   return hit ? `${hit[1]}-${hit[2]}"` : "";
+ }
+ 
++/** Shallow to deep. Surface totals (0-24") sort last. */
++function sortLayers<T extends { depth: string }>(layers: T[]): T[] {
++  const key = (depth: string): [number, number] => {
++    const m = depth.match(/^(\d+)-(\d+)/);
++    if (!m) return [9999, 0];
++    const start = Number(m[1]);
++    const end = Number(m[2]);
++    if (start === 0 && end > 12) return [1000 + end, 0];
++    return [start, end];
++  };
++  return [...layers].sort((a, b) => {
++    const ka = key(a.depth);
++    const kb = key(b.depth);
++    return ka[0] - kb[0] || ka[1] - kb[1];
++  });
++}
++
+ /** A printed number, including one that shares its cell with a unit or a rating. A depth cell is not a value. */
+ function measurement(cell: string): string {
+   const direct = numberOf(cell);
+@@ -448,10 +465,10 @@
+       // Never copy 0-6" or shared values into deeper layers.
+       const topDepth = "0-6\"";
+       const topList = [...(byDepth.get(topDepth) ?? []), ...shared];
+-      const layers = Array.from(byDepth.entries()).map(([depth, list]) => ({
++      const layers = sortLayers(Array.from(byDepth.entries()).map(([depth, list]) => ({
+         depth,
+         nutrients: depth === topDepth ? topList : list,
+-      }));
++      })));
+       if (topList.length || layers.length) {
+         samples.push({ label: "", nutrients: topList, layers });
+       }
+@@ -565,10 +582,10 @@
+   // Never copy 0-6" values into deeper layers. 0-24" nitrate is kept as printed (not used for vine N).
+   const topDepth = "0-6\"";
+   const topNutrients = [...(byDepth.get(topDepth) ?? []), ...shared];
+-  const layers = Array.from(byDepth.entries()).map(([depth, list]) => ({
++  const layers = sortLayers(Array.from(byDepth.entries()).map(([depth, list]) => ({
+     depth,
+     nutrients: depth === topDepth ? topNutrients : list,
+-  }));
++  })));
+   const samples: { label: string; nutrients: { field: string; value: string; unit: string; method: string }[]; layers?: { depth: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] }[] = [];
+   if (topNutrients.length || layers.length) {
+     samples.push({ label: "", nutrients: topNutrients, layers });
+   }
+```
+
+```diff
+--- a/src/lib/field/soil-real-pdf.test.ts
++++ b/src/lib/field/soil-real-pdf.test.ts
+@@ -100,3 +100,17 @@
+   }
+   assert.equal(sample.fields.find((f) => f.field === "Ca"), undefined);
+ });
++
++test("Agvise depth tabs: shallow to deep, 0-6 opens first, 0-24 total last", async () => {
++  const items = await itemsOf(new URL("./fixtures/agvise-k17-g1.pdf", import.meta.url));
++  const read = parsePositionedLab(items, "soil");
++  assert.ok(read);
++  assert.equal(read!.samples.length, 1);
++  const layers = read!.samples[0]!.layers!;
++  assert.ok(layers && layers.length >= 3);
++  assert.equal(layers[0]!.depth, '0-6"');
++  assert.equal(layers[1]!.depth, '6-24"');
++  assert.equal(layers[2]!.depth, '0-24"');
++  // Opening layer is the top (0-6")
++  assert.equal(read!.samples[0]!.fields.find((f) => f.field === "Nitrate-N")?.value, "17");
++});
+```

@@ -1,0 +1,154 @@
+**Build order — one change: one vision request for all pages, no text filter, no unit escape**
+
+Apply on top of the current source (`source-r5-slim.zip`).  
+No lab names. Local stays only for a full unit-carrying stacked table, Agvise-style depth layers, and Agro-One-style tissue. Everything else is one vision read of all the page images.
+
+### 1. `src/lib/field/lab-read.ts`
+
+**Remove the printedUnits escape.**  
+In `provenLocalRead`, replace the stacked block with this. A proven stacked read must have at least 16 nutrients per sample, and at least 4 main nutrients must carry a unit on the field itself. Depth and tissue are unchanged.
+
+```ts
+const stacked = parseStackedTable(rows);
+if (stacked.length && stacked.every((s) => s.nutrients.length >= 16)) {
+  const read = normalizeLabRead({ samples: stacked }, kind);
+  if (!read.samples.length || read.samples.some((sample) => sample.fields.length < 16)) return null;
+  const main = new Set(["P", "K", "Ca", "Mg", "Na", "S", "Zn", "Mn", "Fe", "Cu", "B"]);
+  const unitful = read.samples.every((sample) =>
+    sample.fields.filter((f) => main.has(f.field) && f.unit.trim()).length >= 4,
+  );
+  if (!unitful) return null;
+  return localReadPassesGate(read) ? read : null;
+}
+return null;
+```
+
+**Bump the cache version:**
+
+```ts
+const READER_VERSION = "2026-11-30-vision4";
+```
+
+### 2. `src/lib/field/lab-read.server.ts`
+
+**Bump the same version:**
+
+```ts
+const READER_VERSION = "2026-11-30-vision4";
+```
+
+**Raise the model abort so one multi-page call can finish:**
+
+```ts
+const timer = setTimeout(() => controller.abort(), 85000);
+```
+
+**One vision call for all pages.**  
+Add this next to `askVisionPage`. It sends every page image in a single request. It does not call `dropUnprinted`.
+
+```ts
+async function askVisionPages(apiKey: string, kind: LabKind, images: string[]): Promise<LabRead | null> {
+  const content: unknown[] = [
+    {
+      type: "text",
+      text: "These are all the pages of one laboratory report. Read EVERY printed sample on every page. A multi-column or multi-zone report has one sample per column or zone — count them and return all of them. Match each number to the column header directly above it. Do not shift a number into the next column. Keep the unit exactly as printed in that same column (ppm, lb/A, lbs/acre, %, meq/100g, mmolc, mmho/cm, dS/m, meq/L). Do not convert units and do not round. Copy the exact digits printed. If the cell under a nutrient is blank, omit that nutrient — never invent a value and never take a number from a % saturation, ESP, or neighboring column. Method is the printed name (Olsen, Bray, Mehlich-3, DTPA) or empty. Return JSON only.",
+    },
+    ...images.map((image) => ({ type: "image_url", image_url: { url: image, detail: "high" } })),
+  ];
+  try {
+    const result = await complete(apiKey, {
+      model: VISION_MODEL,
+      temperature: 0,
+      max_tokens: MAX_OUT,
+      response_format: { type: "json_schema", json_schema: LAB_SCHEMA },
+      messages: [
+        { role: "system", content: `You read photographs of a laboratory report and return JSON only.\n${rules(kind)}` },
+        { role: "user", content },
+      ],
+    });
+    return result.json ? normalizeLabRead(result.json, kind) : null;
+  } catch {
+    return null;
+  }
+}
+```
+
+**Use it, and do not filter.**  
+In `labReadResponse`, replace the images branch with this. No `dropUnprinted`. No text filter.
+
+```ts
+const images = pageImages(record?.images);
+if (images.length) {
+  const read = await askVisionPages(apiKey, kind, images);
+  if (!read || readIsSparse(read)) return Response.json({ ok: false, error: FAILED, model: VISION_MODEL });
+  remember(hash, kind, VISION_MODEL, read);
+  return Response.json({
+    ok: true,
+    model: VISION_MODEL,
+    labName: read.labName,
+    reportDate: read.reportDate,
+    stage: read.stage,
+    samples: samplesOf(read),
+  });
+}
+```
+
+### 3. `src/components/field/soil-lab-import.tsx`
+
+**90-second limit:**
+
+```ts
+signal: AbortSignal.timeout(90000),
+```
+
+**One request for all pages, no layout text.**  
+Replace the non-proven block in `readPdf` with this:
+
+```ts
+// Every other report: all page images in one vision request
+setSamples([]);
+setRows([]);
+setNotice("Reading the report…");
+let images: string[] = [];
+try {
+  images = await withTimeout(renderSoilPdfPages(bytes), 15000, []);
+} catch {
+  images = [];
+}
+if (!images.length) {
+  setNotice("The lab reader could not finish. Enter the values by hand.");
+  setRows([]);
+  setSamples([]);
+  setStep("upload");
+  return;
+}
+setNotice(`Reading ${images.length} page${images.length === 1 ? "" : "s"}…`);
+const body = await postLab({ kind, images, hash });
+if (!body || body.ok !== true) {
+  setNotice(typeof body?.error === "string" ? body.error : "The lab reader could not finish. Enter the values by hand.");
+  setRows([]);
+  setSamples([]);
+  setStep("upload");
+  return;
+}
+const read = attachPrintedRanges(combineLabReads([body], kind), layout);
+if (hash) rememberLabRead(hash, kind, read, "model");
+showRead(read, true);
+```
+
+Do not send `text`. Do not send `items`.
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- Ward, Agvise depth, and Agro-One tissue still read locally.  
+- A unit-less stacked table (the one that was staying local with P=2, K=2) no longer passes `provenLocalRead` and goes to vision.  
+- A non-proven report sends all page images in one request, with a 90-second limit, and no layout text.  
+- The vision result is shown as the model returned it. No `dropUnprinted`. The prompt still says never invent a value and keep the printed unit and extract.  
+- No lab names and no other files changed.

@@ -1,0 +1,139 @@
+**Build order — Stock stress-test fixes**
+
+Apply on top of the current code. One change. Keep the current look.
+
+### 1. On hand and LOTS at exactly 2 decimals
+
+In `src/lib/units.ts`, add:
+
+```ts
+export function formatAmountFixed(amount: number, unit: string): string {
+  const n = Number.isFinite(amount) ? amount : 0;
+  return `${n.toFixed(2)} ${unit}`;
+}
+```
+
+In `src/components/stock/ProductLotsSheet.tsx`, import `formatAmountFixed` and use it for the on-hand line and the LOTS amount:
+
+```tsx
+{joinBits(formLabel, locationName, `${formatAmountFixed(total, item.unit)} on hand`, example ? "ex." : "")}
+```
+
+```tsx
+<span style={{ whiteSpace: "nowrap" }}>{formatAmountFixed(l.onHand, l.unit)}</span>
+```
+
+### 2. One unit list for New product and Receive
+
+In `src/components/stock/ReceiveSheet.tsx`, use the same list in both:
+
+```ts
+const UNITS = ["lb", "gal", "oz", "g", "kg"] as const;
+```
+
+Replace `CREATE_UNITS` and the receive unit options with `UNITS`, so both offer lb, gal, oz, g, and kg.
+
+### 3. P and K basis default so they convert
+
+In `src/lib/field/stock.ts`, add a default for a graded product:
+
+```ts
+export function defaultPkBasis(name: string, analysis: { P?: number; K?: number }): "elemental" | "oxide" | "unknown" {
+  if (/\d+\s*-\s*\d+\s*-\s*\d+/.test(name) || (analysis.P ?? 0) > 0 || (analysis.K ?? 0) > 0) return "oxide";
+  return "unknown";
+}
+```
+
+Where a new product is created (the `onCreate` call in `ReceiveSheet`), pass `pkBasis: pkBasis === "unknown" ? defaultPkBasis(name, { P: Number(grade.P), K: Number(grade.K) }) : pkBasis`. A 12-4-8 then defaults to oxide, so P and K convert.
+
+### 4. Copper % row once
+
+In `src/components/stock/ProductLotsSheet.tsx`, the sheet shows "Metallic copper %" in the body and again in the Edit form. Keep the body row. Remove the duplicate label in the Edit form, or render the body row only when not editing:
+
+```tsx
+{!editing ? (
+  <div className="item-mce">
+    <span>Metallic copper %</span>
+    <button type="button" onClick={() => { setFocusMce(true); setEditing(true); }}>{readMceCu(bottle) != null ? `${readMceCu(bottle)}%` : "Not set"}</button>
+    <small>On the label as Metallic Copper Equivalent.</small>
+  </div>
+) : null}
+```
+
+### 5. Edit can change N-P-K and the unit
+
+In the Edit form in `ProductLotsSheet.tsx`, add N, P, K inputs and a unit select, and save them with the bottle:
+
+```tsx
+<label>N %<input inputMode="decimal" value={nText} onChange={(e) => setNText(e.target.value)} /></label>
+<label>P %<input inputMode="decimal" value={pText} onChange={(e) => setPText(e.target.value)} /></label>
+<label>K %<input inputMode="decimal" value={kText} onChange={(e) => setKText(e.target.value)} /></label>
+<label>Unit
+  <select value={unitText} onChange={(e) => setUnitText(e.target.value)}>
+    {["lb", "gal", "oz", "g", "kg"].map((u) => <option key={u}>{u}</option>)}
+  </select>
+</label>
+```
+
+In the save, set `analysis: { ...bottle.analysis, N: Number(nText) || 0, P: Number(pText) || 0, K: Number(kText) || 0 }` and `unit: unitText` on the bottle before `onSaveBottle`.
+
+### 6. Receive inside a cabinet lands in that cabinet
+
+In `src/components/stock/StockCabinets.tsx`, pass the open cabinet id:
+
+```tsx
+onReceive={() => props.onReceive(open?.id && open.id !== "unsorted" ? open.id : null)}
+```
+
+In `field-app.tsx`, keep that id and, after `acceptReceive`, place the product:
+
+```ts
+if (receiveCabinetId) {
+  const place = readPlacement();
+  place[lot.productId] = receiveCabinetId;
+  writeJson(CABINET_PLACE_KEY, place);
+  window.dispatchEvent(new Event("fv-device-stores"));
+}
+```
+
+### 7. Receive blocks bad input with a message
+
+In `ReceiveSheet` `submit`, before the missing check:
+
+```ts
+if (!packs.trim() || !(Number(packs) > 0) || (size.trim() !== "" && !(Number(size) > 0))) {
+  setError("Enter an amount greater than 0.");
+  return;
+}
+```
+
+### 8. `src/lib/field/stock-ui.test.ts`
+
+```ts
+import { formatAmountFixed } from "../units.ts";
+import { defaultPkBasis } from "./stock.ts";
+
+test("stock stress fixes: 2 decimals, basis, bad input", () => {
+  assert.equal(formatAmountFixed(14.26, "lb"), "14.26 lb");
+  assert.equal(formatAmountFixed(11, "lb"), "11.00 lb");
+  assert.equal(defaultPkBasis("12-4-8", {}), "oxide");
+  const receive = readFileSync(new URL("../../components/stock/ReceiveSheet.tsx", import.meta.url), "utf8");
+  assert.match(receive, /Enter an amount greater than 0/);
+  assert.match(receive, /"gal"/);
+});
+```
+
+### 9. Verify
+
+```bash
+node --test src/lib/field/stock-ui.test.ts
+```
+
+- On hand and LOTS show exactly 2 decimals.  
+- New product and Receive offer the same units, including gal.  
+- A 12-4-8 defaults its P and K basis so they convert.  
+- Copper % shows once.  
+- Edit can change N-P-K and the unit.  
+- Receiving inside a cabinet lands the product in that cabinet.  
+- Blank, 0, or negative is blocked with "Enter an amount greater than 0."  
+- The look is unchanged.

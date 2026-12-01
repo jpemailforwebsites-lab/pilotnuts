@@ -1,0 +1,78 @@
+**Build order — cabinet header uses the full width**
+
+Apply on top of the current code. One change. No publish.  
+The open cabinet header is a flex row: the name on the left, the buttons on the right. A long name is squeezed into a narrow column and wraps about 12 lines, or overlaps the ‹ Stock button. The subtitle is cut with an ellipsis. Put the buttons on their own row, and the title and subtitle below them, full width.
+
+### 1. `src/components/stock/StockCabinets.tsx`
+
+Restructure the header so the actions sit above the name:
+
+```tsx
+<div className="cab-head">
+  <div className="cab-actions">
+    {open ? (
+      <button type="button" onClick={() => setOpenId(null)} style={{ height: 36, padding: "0 14px", borderRadius: 18, border: "1px solid #3a4f3f", background: "transparent", color: "#eeece4" }}>‹ Stock</button>
+    ) : null}
+    <button type="button" onClick={props.onOpenLog} style={{ height: 36, padding: "0 14px", borderRadius: 18, border: "1px solid #3a4f3f", background: "transparent", color: "#eeece4" }}>Log</button>
+    <button type="button" onClick={props.onReceive} style={{ height: 36, padding: "0 16px", borderRadius: 18, background: "#e0b84c", color: "#0b100c", border: "none", fontWeight: 700 }}>+ Receive</button>
+  </div>
+  <div className="cab-nameblock">
+    <div className="cab-name">
+      <PageTitle>{open ? open.name : "Stock"}</PageTitle>
+      {open ? null : <TipsButton tab="Stock" tips={STOCK_TIPS} />}
+    </div>
+    <p className="cab-place">
+      {open
+        ? `${countItems(inside.length)}${open.place ? ` · ${open.place}` : ""}${exampleMode ? " · ex." : ""}`
+        : `${props.items.length} ${props.items.length === 1 ? "product" : "products"} · ${cabinets.length} cabinets${exampleMode ? " · ex." : ""}`}
+    </p>
+  </div>
+</div>
+```
+
+### 2. `src/season-ui.css`
+
+Replace the header rules so the name uses the full width and wraps at most twice, and the subtitle is not cut:
+
+```css
+.cab-head { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 8px 0 12px; min-width: 0; }
+.cab-actions { display: flex; gap: 8px; justify-content: flex-end; flex: none; }
+.cab-actions button { flex: none; white-space: nowrap; }
+.cab-nameblock { min-width: 0; width: 100%; }
+.cab-nameblock .page-title {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  max-width: 100%;
+}
+.cab-place { margin: 2px 0 0; font-size: 13px; color: #9caf88; white-space: normal; overflow: visible; text-overflow: unset; }
+```
+
+The buttons stay on the top row, right-aligned. The name and subtitle sit under them, full width. The name wraps over at most 2 lines and never overlaps the back button. The subtitle shows in full.
+
+### 3. `src/lib/field/stock-ui.test.ts`
+
+Add:
+
+```ts
+test("cabinet header uses the full width under the buttons", () => {
+  const home = readFileSync(new URL("../../components/stock/StockCabinets.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../season-ui.css", import.meta.url), "utf8");
+  const head = home.slice(home.indexOf('className="cab-head"'), home.indexOf('className="cab-search"'));
+  assert.ok(head.indexOf("cab-actions") < head.indexOf("cab-nameblock"));
+  assert.match(css, /-webkit-line-clamp:\s*2/);
+  assert.match(css, /\.cab-place\s*\{[^}]*white-space:\s*normal/);
+});
+```
+
+### 4. Verify
+
+```bash
+node --test src/lib/field/stock-ui.test.ts
+```
+
+- A long cabinet name wraps over at most 2 lines at normal width, under the back button, and never overlaps it.  
+- The subtitle shows in full.  
+- Nothing else changes.

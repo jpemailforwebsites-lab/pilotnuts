@@ -1,0 +1,21 @@
+Math B2 — zinc and manganese plan a real amount
+
+Lab      77 tests, 77 pass, 0 fail, exit 0
+Field    1323 tests, 1292 pass, 31 fail, exit 1
+Insight  14 tests, 14 pass, 0 fail, exit 0
+Scripts  199 tests, 190 pass, 9 fail, exit 1
+Offline  4 tests, 4 pass, 0 fail, exit 0
+tsc      exit 0
+build    exit 0
+
+Low tissue Zn plans zinc sulfate 1.0 lb/100 gal, foliar, for established vines.
+Neutral Zn 4–5 lb product/ac stays in the sentence, not in lb/ac.
+Low tissue Mn plans manganese sulfate 2–3 lb/100 gal.
+The Mn sentence says the number of sprays is not sourced.
+Soil Low Zn and Mn are noted as pre-plant only. They are not a planned amount.
+Fe Low and non-tissue B Low say No sourced rate, never Skip and never an invented number.
+Tissue B stays 1 lb/ac. Cu stays No sourced rate. Zn and Mn thresholds are unchanged.
+lbPerAc stays 0 so a gal rate is not shown as ounces.
+
+The 31 Field and 9 Script failures are the same pre-existing locks.
+Not published.

@@ -1,0 +1,6 @@
+Math B2 passed Build and is live (index-lEWW34Ld.js), but fails live on a new field with soil Zn 0.21, Mn 6, B 0.32, Fe 4.2 (all LOW) and petiole Zn 12, Mn 15 ppm (LOW):
+- Soil only: Zn, Mn, B and Fe rows all read "default · Skip" at 0. A soil Low must never be a silent Skip: show the sourced foliar rate for Zn and Mn, and "No sourced rate" for B and Fe.
+- After petiole: Zn and Mn show the rate as text ("zinc sulfate 1.0 lb/100 gal") but planned 0. Plan must carry a real amount: neutral Zn 4-5 lb product/ac (UC), or the per-100-gal rate converted with the field's spray volume, and say which.
+- Apply shows Zn/Mn "Needed · next Shoot" with "—". It must show the same amount as Plan.
+- B and Fe still say "Skip" on Plan and Apply when soil is Low.
+Give me a complete corrected build order for the Build chat.

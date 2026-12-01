@@ -1,0 +1,17 @@
+Math B1 — petiole N, P, and K drive the budget
+
+Lab      77 tests, 77 pass, 0 fail, exit 0
+Field    1322 tests, 1291 pass, 31 fail, exit 1
+Insight  14 tests, 14 pass, 0 fail, exit 0
+Scripts  199 tests, 190 pass, 9 fail, exit 1
+Offline  4 tests, 4 pass, 0 fail, exit 0
+tsc      exit 0
+build    exit 0
+
+Percent N: under 1.0 Low, through 2.5 Fine, above that High.
+1.60 Fine, 0.60 Low, 2.80 High. The three plan different N.
+Low P plans 15 lb/ac. Low K plans 100 lb/ac.
+Low Mg and Zn, Mn, Cu say No sourced rate, not Skip.
+A row that plans a rate does not say nothing to add yet.
+Own target still beats the petiole. Nitrate ppm is unchanged.
+Field fail count stayed 31. Scripts stayed 9.

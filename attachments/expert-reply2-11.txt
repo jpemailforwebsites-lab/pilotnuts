@@ -1,0 +1,101 @@
+```typescript
+// src/lib/field/lab-read.ts
+
+function unitOf(text: string): string {
+  const hit = text.match(/\b(ppm|%|mg\/kg|meq\/100g|mmho\/cm|dS\/m|lb\/acre|lb\/ac|lbs\/acre|mmolc)\b/i);
+  return hit ? hit[1]! : "";
+}
+
+// in fieldsFromNutrients:
+    const printed = cleanUnit(row.unit);
+    if (kind === "tissue" && isAcreUnit(printed)) continue;
+    let unit = kind === "tissue" ? tissueUnit(canon.nutrient, printed) : printed;
+    if (kind === "soil") {
+      if (canon.field === "OM" && (!unit || /ppm/i.test(unit))) unit = "%";
+      if (canon.field === "Soluble salts" && (!unit || /ppm/i.test(unit))) unit = "mmho/cm";
+      if (canon.field === "CEC" && (!unit || /ppm/i.test(unit))) unit = "meq/100g";
+    }
+
+/** Label-then-value reports (one nutrient name, number to its right). Prefer this over column matching for free-form layouts. */
+function parseLabelValue(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const nutrients: { field: string; value: string; unit: string; method: string }[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const names = row.items.flatMap((item) => {
+      const field = fieldFromText(item.str);
+      return field && !field.startsWith("Base sat") ? [{ item, field }] : [];
+    });
+    if (names.length !== 1) continue;
+    const name = names[0]!;
+    if (seen.has(name.field)) continue;
+    const right = row.items
+      .filter((item) => item.x > name.item.x + 4 && numberIn(item.str) && !DEPTH_RE.test(item.str))
+      .sort((a, b) => a.x - b.x);
+    if (!right.length) continue;
+    const hit = right[0]!;
+    const value = numberIn(hit.str);
+    if (!value) continue;
+    const unit = unitOf(hit.str) || unitOf(name.item.str) || "";
+    if (/%|meq|mmolc/.test(unit) && !name.field.startsWith("Base sat") && name.field !== "OM" && name.field !== "Soluble salts") continue;
+    seen.add(name.field);
+    nutrients.push({ field: name.field, value, unit, method: "" });
+  }
+  if (nutrients.length < 3) return [];
+  return [{ label: "", nutrients }];
+}
+
+/** Prefer label-value when it finds primary nutrients with plausible magnitudes; otherwise column table. */
+function chooseSoilSamples(rows: { y: number; items: PosItem[] }[]): { label: string; nutrients: { field: string; value: string; unit: string; method: string }[] }[] {
+  const labeled = parseLabelValue(rows);
+  const columns = parseColumnTable(rows);
+  if (!labeled.length) return columns;
+  if (!columns.length) return labeled;
+  const primary = new Set(["P", "K", "Ca", "Mg", "pH", "OM", "CEC", "S", "Zn"]);
+  const labeledPrimary = labeled[0]!.nutrients.filter((n) => primary.has(n.field)).length;
+  const columnPrimary = columns.reduce((sum, s) => sum + s.nutrients.filter((n) => primary.has(n.field)).length, 0);
+  const columnLooksSat = columns.some((s) => s.nutrients.some((n) => (n.field === "P" || n.field === "K") && parseFloat(n.value) < 20));
+  if (labeledPrimary >= columnPrimary || columnLooksSat) return labeled;
+  return columns;
+}
+
+// in parseColumnTable candidate scoring:
+      const scored = candidates.map((item) => {
+        const itemUnit = unitOf(item.str) || col.unit;
+        const isSat = /%|meq|mmolc|sat/.test(itemUnit.toLowerCase()) || col.field.startsWith("Base sat");
+        const val = parseFloat(numberIn(item.str));
+        const isTinyPh = col.field === "pH" && val >= 1 && val <= 9 && !numberIn(item.str).includes(".");
+        const dist = Math.abs(item.x - col.x);
+        return { item, score: (isSat ? 10 : 0) + (isTinyPh ? 20 : 0) + dist };
+      }).sort((a, b) => a.score - b.score);
+
+// sample threshold raised to >= 4 nutrients
+
+/** Positioned items to samples. Depth-row reports bind each value to the name below it. Free-form reports prefer label-then-value; multi-sample tables stay column-faithful. Blank cells omitted. */
+export function parsePositionedLab(items: PosItem[], kind: LabKind): LabRead | null {
+  const clean = items.filter((item) => item.str.trim());
+  if (!clean.length) return null;
+  const rows = rowsOfItems(clean);
+  const depthLabels = new Set<string>();
+  for (const item of clean) {
+    if (!DEPTH_RE.test(item.str)) continue;
+    const label = depthOf(item.str);
+    if (!label || label.length > 10) continue;
+    const m = label.match(/^(\d+)-(\d+)"$/);
+    if (!m) continue;
+    const a = Number(m[1]), b = Number(m[2]);
+    if (a < 48 && b <= 48 && b > a) depthLabels.add(label);
+  }
+  const samples = kind === "tissue" ? parseTissueReport(rows) : (depthLabels.size >= 2 ? parseDepthRows(rows) : chooseSoilSamples(rows));
+  if (!samples.length) return null;
+  return normalizeLabRead({ samples }, kind);
+}
+```
+
+```typescript
+// src/lib/field/lab-read.server.ts rules (already present from prior batch; kept)
+"For the main nutrient value (P, K, Ca, Mg, Na, S, Zn, etc.), prefer the column whose unit is ppm, mg/kg, lb/ac, or lbs/acre. Do not use a Base Saturation %, meq/100g, or mmolc column as the main nutrient value. Those go to Base sat K, Base sat Ca, Base sat Mg, Base sat Na, or Base sat H.",
+"OM stays in %. Soluble salts stay in mmho/cm or dS/m. Never force them to ppm.",
+"A comma decimal such as 5,2 or 94,6 is 5.2 or 94.6. Keep it as a decimal.",
+"Only include a rangeText if the report itself prints a sufficiency, normal, or optimum range for that exact nutrient... Never pull a range from comment text...",
+"Count only real sample rows or columns. Do not count header rows, total rows, recommendation rows, or comment rows as samples.",
+```

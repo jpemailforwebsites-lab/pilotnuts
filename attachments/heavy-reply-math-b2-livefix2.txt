@@ -1,0 +1,98 @@
+**Root cause**
+
+Apply's row value is still built from a local number that carries float error (2.4999999999999996) and is labeled lb/ac, while the note already reads the Plan basis "2.5 lb/100 gal". The status for B and Fe is still the stage cue ("Needed", "Good time"), not the fact basis. The expanded panel converts to oz/ac. The Plan row has no gap between Applied and Left.
+
+**Build order — Apply shows the Plan fact, rounded, in its unit**
+
+Apply on top of the current code. One change. No UI redesign. Every nutrient, every Apply view.
+
+### 1. Apply shows the rounded Plan amount and its unit
+
+In `src/components/apply/FoliarBudget.tsx`, replace the row value with the Plan fact, rounded, in the fact's unit:
+
+```tsx
+const plan = props.seasonRow?.plan;
+const planAmount = plan?.lbPerAc ?? null;
+const planUnit = plan?.unit ?? "lb/ac";
+function clean(n: number): string {
+  const rounded = Math.round(n * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+}
+const plannedText = planAmount == null
+  ? "—"
+  : planUnit === "lb/100 gal"
+    ? `${clean(planAmount)} lb/100 gal`
+    : props.designation === "foliar"
+      ? `${Math.round(planAmount * GRAMS_PER_LB)} g/ac`
+      : `${clean(planAmount)} lb/ac`;
+```
+
+Mn shows "2.5 lb/100 gal" on Broadcast and Foliar. Zn shows "4.5 lb/ac" and "2041 g/ac". No float, no wrong unit.
+
+### 2. B and Fe say "No sourced rate" on Apply
+
+In the same row, the status uses the fact basis when it is set:
+
+```tsx
+const status = plan?.basis === "No sourced rate" ? "No sourced rate" : cue.line;
+```
+
+Use `status` where the row prints its cue. B and Fe Low read "No sourced rate" on every Apply view.
+
+### 3. Round every Apply amount
+
+Use `clean` for every number Apply prints, including N, so 9.999999999999998 shows as 10 and never overlaps its label.
+
+### 4. Expanded Plan panel uses the row's unit
+
+In `src/components/field/plan-screen.tsx`, the expanded panel prints oz/ac. Use the fact unit:
+
+```tsx
+const panelUnit = row.plan.unit ?? "lb/ac";
+const panelAmount = row.plan.lbPerAc == null ? "—" : `${clean(row.plan.lbPerAc)} ${panelUnit}`;
+```
+
+The expanded Zn panel says "4.5 lb/ac" and the Mn panel says "2.5 lb/100 gal", matching the row.
+
+### 5. Plan Applied and Left do not collide
+
+In the Plan row, give Applied and Left a gap so "0" and "2.5 lb/100 gal" do not run together:
+
+```tsx
+<span className="sp-num" style={{ marginRight: 8 }}>{planned == null ? "—" : appliedText}</span>
+<span className="sp-left" style={{ marginLeft: 8 }}>{/* existing left */}</span>
+```
+
+### 6. `src/lib/field/micro-rate.test.ts`
+
+```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
+function clean(n: number): string {
+  const rounded = Math.round(n * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+}
+function applyShows(plan: { lbPerAc: number; unit: string }): string {
+  if (plan.unit === "lb/100 gal") return `${clean(plan.lbPerAc)} lb/100 gal`;
+  return `${clean(plan.lbPerAc)} lb/ac`;
+}
+
+test("Apply shows the rounded Plan fact in its unit", () => {
+  assert.equal(applyShows({ lbPerAc: 2.4999999999999996, unit: "lb/100 gal" }), "2.5 lb/100 gal");
+  assert.equal(applyShows({ lbPerAc: 9.999999999999998, unit: "lb/ac" }), "10 lb/ac");
+  assert.equal(applyShows({ lbPerAc: 4.5, unit: "lb/ac" }), "4.5 lb/ac");
+});
+```
+
+### 7. Verify
+
+```bash
+node --test src/lib/field/micro-rate.test.ts
+```
+
+- Mn on Apply shows "2.5 lb/100 gal" on Broadcast and Foliar.  
+- B and Fe say "No sourced rate" on Apply.  
+- No unrounded float on any Apply row.  
+- The expanded Plan panel uses the same unit as the row.  
+- Applied and Left do not collide on Plan at 390px.

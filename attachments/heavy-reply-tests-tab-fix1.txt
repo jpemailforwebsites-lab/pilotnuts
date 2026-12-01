@@ -1,0 +1,87 @@
+**Build order — Tests tab: x, Archive, + Add**
+
+Apply on top of the current code. One change. Age chip and Retest due stay as they are. Do not touch the lab read page.
+
+### 1. `src/components/field/book-pages.tsx`
+
+In `TestsBlock`, the live rows are missing the x, the Archive control, and + Add (it is gated on `editor`, which is false when signed out). Add all three.
+
+Import `archiveReport` and `deleteReport` from `plan-evidence`.
+
+Add state for the confirm:
+
+```tsx
+const [ask, setAsk] = useState<LabReport | null>(null);
+```
+
+**+ Add on both headers.** Remove the `editor` gate so it shows signed in or out:
+
+```tsx
+<header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, letterSpacing: "0.08em", color: "#8A8173", marginBottom: 6 }}>
+  <span>SOIL</span>
+  <button type="button" onClick={() => props.onAddSoil()} style={{ background: "transparent", border: "none", color: "#C9A227", fontSize: 13, padding: 0 }}>+ Add</button>
+</header>
+```
+
+Same for PETIOLE with `props.onAddPetiole()`.
+
+**Each live row gets an x and an Archive.** Replace the plain row button with a row that has both:
+
+```tsx
+<div key={soil.id} className="fx-line" style={{ border: "1px solid #3A3428", borderRadius: 14, padding: "10px 12px", marginBottom: 8 }}>
+  <button type="button" onClick={() => props.onAddSoil(soil)} style={{ flex: 1, textAlign: "left", background: "none", border: 0, color: "inherit" }}>
+    <b>Soil lab</b>
+    <small style={{ color: "#8A8173" }}> · {formatDay(soil.date)}</small>
+    {/* keep the existing age chip and Retest due here */}
+  </button>
+  <button type="button" aria-label="Archive" onClick={() => archiveReport(soil.id)} style={{ background: "none", border: 0, color: "#8A8173", fontSize: 12 }}>Archive</button>
+  <button type="button" aria-label="Remove" onClick={() => setAsk(soil)} style={{ background: "none", border: "1px solid #3A3428", borderRadius: 8, color: "#8A8173", width: 28, height: 28 }}>×</button>
+  <ChevronRight size={16} />
+</div>
+```
+
+Same shape for a petiole row, with `props.onAddPetiole(petiole)` and `setAsk(petiole)`. Archive on a petiole is optional; soil must have it.
+
+**Confirm.** After the rows:
+
+```tsx
+{ask ? (
+  <div role="dialog" aria-label={`Remove this ${ask.kind === "soil" ? "soil" : "petiole"} test?`} className="scrim is-open" onClick={() => setAsk(null)}>
+    <div className="dialog" onClick={(event) => event.stopPropagation()}>
+      <h2>Remove this {ask.kind === "soil" ? "soil" : "petiole"} test?</h2>
+      <button type="button" onClick={() => setAsk(null)}>Cancel</button>
+      <button type="button" onClick={() => { deleteReport(ask.id); setAsk(null); }}>Delete</button>
+    </div>
+  </div>
+) : null}
+```
+
+`archiveReport` sets `archived` and the existing Archived labs row counts it, so the count updates. `deleteReport` removes it.
+
+### 2. `src/lib/field/tests-tab.test.ts`
+
+Add:
+
+```ts
+test("Tests tab has x, Archive, and + Add", () => {
+  const source = readFileSync(new URL("../../components/field/book-pages.tsx", import.meta.url), "utf8");
+  const block = source.slice(source.indexOf("function TestsBlock"), source.indexOf("function yieldTonsFace"));
+  assert.match(block, /\+ Add/);
+  assert.match(block, /aria-label="Remove"/);
+  assert.match(block, /aria-label="Archive"/);
+  assert.match(block, /Remove this .* test\?/);
+  assert.match(block, /deleteReport/);
+  assert.match(block, /archiveReport/);
+});
+```
+
+### 3. Verify
+
+```bash
+node --test src/lib/field/tests-tab.test.ts
+```
+
+- Each soil and petiole row has an x that confirms "Remove this soil test?" with Cancel / Delete.  
+- A soil row has Archive, and archiving moves it into Archived labs so the count updates.  
+- Soil and Petiole both show + Add, signed in or out.  
+- Age chip and Retest due are unchanged. The lab read page is unchanged.

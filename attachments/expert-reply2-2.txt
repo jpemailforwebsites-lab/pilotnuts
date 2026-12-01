@@ -1,0 +1,130 @@
+The live upload path caches the parsed read in `localStorage`. `rememberLabRead` was dropping `layers` on the way into the cache, so a hard reload reloaded a flat 0-6" sample with no tabs. Fixed by persisting layers, tightening depth detection so only real soil depths trigger the layer path, bumping the reader version so old caches are ignored, and adding a test that runs the same positioned-parse + cache round-trip the live upload uses.
+
+```diff
+--- a/src/lib/field/lab-read.ts
++++ b/src/lib/field/lab-read.ts
+@@ -41,7 +41,7 @@
+   stage?: string;
+ };
+ 
+-const READER_VERSION = "2026-11-29-depth-layers";
++const READER_VERSION = "2026-11-29-layers-live";
+ 
+ type Canon = { field: string; nutrient: string };
+ 
+@@ -613,7 +613,13 @@
+ export function parsePositionedLab(items: PosItem[], kind: LabKind): LabRead | null {
+   const clean = items.filter((item) => item.str.trim());
+   if (!clean.length) return null;
+   const rows = rowsOfItems(clean);
+-  const depthCount = clean.filter((item) => DEPTH_RE.test(item.str) && item.x < 130).length;
++  const depthCount = clean.filter((item) => {
++    if (!DEPTH_RE.test(item.str)) return false;
++    const label = depthOf(item.str);
++    if (!label || label.length > 10) return false;
++    const m = label.match(/^(\d+)-(\d+)"$/);
++    if (!m) return false;
++    const a = Number(m[1]), b = Number(m[2]);
++    return a < 60 && b < 60 && b > a;
++  }).length;
+   const samples = depthCount >= 3 ? parseDepthRows(rows) : parseColumnTable(rows);
+   if (!samples.length) return null;
+   return normalizeLabRead({ samples }, kind);
+@@ -712,12 +718,21 @@
+     samples: read.samples.map((sample) => ({
+       label: sample.label,
+       ...(sample.date ? { date: sample.date } : {}),
+       nutrients: sample.fields.map((row) => ({
+         field: row.field,
+         value: row.value,
+         unit: row.unit,
+         method: row.method,
+       })),
++      ...(sample.layers?.length ? {
++        layers: sample.layers.map((layer) => ({
++          depth: layer.depth,
++          nutrients: layer.fields.map((row) => ({
++            field: row.field,
++            value: row.value,
++            unit: row.unit,
++            method: row.method,
++          })),
++        })),
++      } : {}),
+     })),
+   });
+```
+
+```diff
+--- a/src/lib/field/lab-read.server.ts
++++ b/src/lib/field/lab-read.server.ts
+@@ -7,7 +7,7 @@
+ import { combineLabReads, labFieldNames, normalizeLabRead, pageImages, parsePositionedLab, parseSoilTables, readIsSparse, type LabKind, type LabRead } from "./lab-read.ts";
+ 
+ const TEXT_MODEL = "grok-4-1-fast-non-reasoning";
+-const READER_VERSION = "2026-11-29-depth-layers";
++const READER_VERSION = "2026-11-29-layers-live";
+ const VISION_MODEL = "grok-4.3";
+```
+
+```diff
+--- a/src/lib/field/soil-real-pdf.test.ts
++++ b/src/lib/field/soil-real-pdf.test.ts
+@@ -3,7 +3,7 @@
+ import { readFileSync } from "node:fs";
+ import test from "node:test";
+ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+-import { parsePositionedLab } from "./lab-read.ts";
++import { parsePositionedLab, rememberLabRead, cachedLabRead } from "./lab-read.ts";
+ 
+ async function itemsOf(path: string | URL) {
+   // ... existing item extraction unchanged ...
+ }
+ 
++test("Agvise live path: positioned parse yields layers, cache round-trip keeps them", async () => {
++  const items = await itemsOf(new URL("./fixtures/agvise-k17-g1.pdf", import.meta.url));
++  const read = parsePositionedLab(items, "soil");
++  assert.ok(read);
++  assert.equal(read!.samples.length, 1);
++  const sample = read!.samples[0]!;
++  assert.ok(sample.layers && sample.layers.length >= 3, "live positioned path must produce depth layers");
++  const depths = sample.layers!.map((l) => l.depth);
++  assert.ok(depths.some((d) => d.startsWith("0-6")));
++  assert.ok(depths.some((d) => d.startsWith("6-24")));
++  assert.ok(depths.some((d) => d.startsWith("0-24")));
++  // Same path the live upload uses on re-upload / hard reload: cache must keep layers
++  const fakeHash = "a".repeat(64);
++  rememberLabRead(fakeHash, "soil", read!);
++  const cached = cachedLabRead(fakeHash, "soil");
++  assert.ok(cached);
++  assert.equal(cached!.samples.length, 1);
++  assert.ok(cached!.samples[0]!.layers && cached!.samples[0]!.layers!.length >= 3, "cache must preserve layers");
++  const cachedDepths = cached!.samples[0]!.layers!.map((l) => l.depth);
++  assert.deepEqual(cachedDepths.sort(), depths.sort());
++});
+```
+
+```diff
+--- a/src/lib/field/lab-read.test.ts
++++ b/src/lib/field/lab-read.test.ts
+@@ -189,7 +189,7 @@
+   assert.match(server, /temperature: 0/);
+   assert.match(server, /AbortController/);
+   assert.match(server, /60000/);
+-  assert.match(server, /2026-11-29-depth-layers/);
++  assert.match(server, /2026-11-29-layers-live/);
+   assert.match(server, /16000/);
+   assert.match(server, /Never invent or assume a stage/);
+   assert.match(server, /exactly 'Nitrate-N'/);
+@@ -275,8 +275,8 @@
+ test("the reader cache key includes the version so an old read is not reused", () => {
+   const client = readFileSync(new URL("./lab-read.ts", import.meta.url), "utf8");
+   const server = readFileSync(new URL("./lab-read.server.ts", import.meta.url), "utf8");
+-  assert.match(client, /2026-11-29-depth-layers/);
+-  assert.match(server, /2026-11-29-depth-layers/);
++  assert.match(client, /2026-11-29-layers-live/);
++  assert.match(server, /2026-11-29-layers-live/);
+   assert.match(client, /\$\{READER_VERSION\}:\$\{kind\}:\$\{hash\}/);
+```
+
+The review-screen tabs and nutrient badges from the previous change remain unchanged. After this, a hard reload of the new bundle will miss the old cache key, re-parse the Agvise PDF with layers, and the tab row will appear.

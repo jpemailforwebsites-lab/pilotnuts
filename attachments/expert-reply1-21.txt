@@ -1,0 +1,46 @@
+The estimate was only the tractor lane. It is now the field grid plus the lane on every screen.
+
+```diff
+--- a/src/lib/field/math.ts
++++ b/src/lib/field/math.ts
+ export function displayAcres(doc: FieldDoc): { acres: number; override: boolean } {
+   if (doc.acresOverride != null && Number.isFinite(doc.acresOverride)) {
+     return { acres: doc.acresOverride, override: true };
+   }
+-  return { acres: plantedAcres(doc) + laneBandAcres(doc), override: false };
++  return { acres: fieldAcres(doc) + laneBandAcres(doc), override: false };
+ }
+-/** Preview acres for a new field (no vines marked yet). Equals displayAcres on a blank field: headland lane only. */
++/** Preview acres for a new field. Grid area plus the perimeter tractor lane. */
+ export function fieldAcresPreview(...) {
+-  return laneBandAcres({ rows, vinesPerRow, vineFt: vineSpacingFt, rowFt: rowSpacingFt, headlandFt });
++  const grid = (rows * rowSpacingFt * vinesPerRow * vineSpacingFt) / SQ_FT_PER_ACRE;
++  return grid + laneBandAcres({ rows, vinesPerRow, vineFt: vineSpacingFt, rowFt: rowSpacingFt, headlandFt });
+ }
+```
+
+```diff
+--- a/src/lib/field/area-basis-qf43.test.ts
++++ b/src/lib/field/area-basis-qf43.test.ts
+@@ preview equals grid + lane
+@@ Qt is the field grid plus the lane
+```
+
+```diff
+--- /dev/null
++++ b/src/lib/field/acres-estimate.test.ts
+@@ 12 rows x 20 vines at 6 ft x 10 ft is grid plus lane
+@@ 14 rows x 21 vines at 6 ft x 10 ft is grid plus lane
+```
+
+12×20 at 6×10 is 0.33 ac planted plus the 12 ft lane, about 0.48 ac. 14×21 is about 0.56 ac. "Enter my own acreage" still replaces it everywhere, and the label stays est.
+
+**Test expectations**
+
+| Suite | Expected |
+|---|---|
+| Lab | pass, unchanged |
+| Field | pass, +2 in `acres-estimate.test.ts`; `area-basis-qf43.test.ts` updated. Pre-existing 60 unchanged. |
+| Insight | 2/2 pass |
+| Scripts | 181 pass / 18 fail (pre-existing) |
+| Offline | 4/4 pass |

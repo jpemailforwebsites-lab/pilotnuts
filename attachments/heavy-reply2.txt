@@ -1,0 +1,208 @@
+**Build order — one change: local read only when the sanity gate passes; everything else goes to the AI reader**
+
+Apply on top of the current code (steps 1–5 and 7 already in).  
+No lab-specific rules. Touch only the files listed.
+
+### 1. `src/lib/field/lab-read.ts`
+
+Add this exported gate (place it just after `readIsSparse`).  
+It is the single rule the client, server, and harness will use.
+
+```ts
+const MAIN_NUTRIENTS = new Set(["P", "K", "Ca", "Mg", "Na", "S", "Zn", "Mn", "Fe", "Cu", "B", "Cl", "N", "Nitrate-N", "Olsen P", "Bray P", "Mehlich P"]);
+
+/** True only when a local read is safe to show as confident. Otherwise the AI reader must run. */
+export function localReadPassesGate(read: LabRead | null): boolean {
+  if (!read || readIsSparse(read)) return false;
+  if (read.samples.length === 0 || read.samples.length > 40) return false;
+  let total = 0;
+  for (const sample of read.samples) {
+    total += sample.fields.length;
+    const ph = sample.fields.find((f) => f.field === "pH");
+    if (ph) {
+      const val = parseFloat(ph.value);
+      if (!Number.isFinite(val) || val < 3 || val > 10 || /^\d{1,2}$/.test(ph.value.trim())) return false;
+    }
+    for (const field of sample.fields) {
+      if (MAIN_NUTRIENTS.has(field.field) && /%|meq|mmolc/i.test(field.unit)) return false;
+    }
+  }
+  // Plausible sample count: average at least 3 nutrients per sample
+  if (total / read.samples.length < 3) return false;
+  return true;
+}
+```
+
+Bump the cache key so old bad local reads are not reused:
+
+```ts
+const READER_VERSION = "2026-11-30-gate";
+```
+
+### 2. `src/lib/field/lab-read.server.ts`
+
+Import `localReadPassesGate`.  
+Bump the same version constant:
+
+```ts
+const READER_VERSION = "2026-11-30-gate";
+```
+
+In `labReadResponse`, change the positioned short-circuit so a doubtful local result falls through to the text model:
+
+```ts
+if (items.length) {
+  const parsed = parsePositionedLab(items, kind);
+  if (parsed && localReadPassesGate(parsed)) {
+    remember(hash, kind, "positioned", parsed);
+    return Response.json({ ok: true, model: "positioned", labName: parsed.labName, reportDate: parsed.reportDate, stage: parsed.stage, samples: samplesOf(parsed) });
+  }
+}
+```
+
+Leave the existing text-model path (`askText`) and the vision path (`askVisionPage`) exactly as they are. Text is still tried first when the client sends text; vision only runs when there is no usable text.
+
+### 3. `src/components/field/soil-lab-import.tsx`
+
+Import `localReadPassesGate`.
+
+Add a piece of state:
+
+```ts
+const [needsReview, setNeedsReview] = useState(false);
+```
+
+Change `showRead` so it can mark a read as needing review:
+
+```ts
+function showRead(read: LabRead, review = false) {
+  if (read.labName) setLab(read.labName);
+  if (read.reportDate) setDate(normalizeServerReportDate(read.reportDate));
+  setPrintedStage(read.stage ?? "");
+  const timing = timingFromStage(read.stage);
+  if (timing === "bloom" || timing === "veraison") setTiming(timing);
+  setSamples(read.samples);
+  setSampleScopes(read.samples.map(() => props.scopeId));
+  setSampleIndex(0);
+  setNeedsReview(review);
+  setOk({});
+  setNotice(review ? "Needs review — confirm each value before accepting." : "");
+  const first = read.samples[0];
+  if (first) showSample(first);
+  else {
+    setRows([]);
+    setPicked(true);
+    foldShut([]);
+  }
+  setStep("check");
+}
+```
+
+In `readPdf`, replace the two local short-circuits and the later AI calls with this gate.  
+Only a local read that passes the gate is shown as confident. Everything else goes to `/api/lab-read` (text first; vision only when the text is thin or missing).
+
+```ts
+// Local only when the sanity gate passes
+let localRead: LabRead | null = null;
+if (positioned.length) {
+  const placed = parsePositionedLab(positioned, kind);
+  if (placed && localReadPassesGate(placed)) localRead = placed;
+}
+if (!localRead && layout) {
+  const local = parseSoilTables(layout, kind);
+  if (local && localReadPassesGate(local)) localRead = local;
+}
+if (localRead) {
+  const withRanges = attachPrintedRanges(localRead, layout);
+  if (hash) rememberLabRead(hash, kind, withRanges);
+  showRead(withRanges, false);
+  setNotice("");
+  return;
+}
+
+// Gate failed or local was empty → AI reader
+if (layout && !textIsThin(layout)) {
+  const pages = splitLabPages(layout);
+  const split = pages.length > 1 || layout.length > 12_000;
+  const bodies = split
+    ? await Promise.all(pages.map((text) => postLab({ kind, text: text.slice(0, 40_000), hash })))
+    : [await postLab({ kind, text: layout.slice(0, 40_000), hash })];
+  const ready = bodies.filter((body): body is NonNullable<typeof body> => !!body && body.ok === true);
+  if (ready.length) {
+    const read = attachPrintedRanges(combineLabReads(ready, kind), layout);
+    if (!readIsSparse(read)) {
+      if (hash) rememberLabRead(hash, kind, read);
+      showRead(read, true);
+      return;
+    }
+  }
+}
+let images: string[] = [];
+try {
+  images = await withTimeout(renderSoilPdfPages(bytes), 25000, []);
+} catch {
+  images = [];
+}
+const bodies = images.length
+  ? await Promise.all(images.map((image) => postLab({ kind, images: [image], hash })))
+  : [];
+const ready = bodies.filter((body): body is { ok?: boolean; error?: string; samples?: unknown } => !!body && body.ok === true);
+if (!ready.length) {
+  const failure = bodies.find((body) => typeof body?.error === "string" && body.error);
+  setNotice(typeof failure?.error === "string" ? failure.error : READ_FAILED);
+  setRows([]);
+  setSamples([]);
+  setStep("upload");
+  return;
+}
+const read = attachPrintedRanges(combineLabReads(ready, kind), layout);
+if (hash) rememberLabRead(hash, kind, read);
+showRead(read, true);
+```
+
+Note: the AI posts no longer send `items`, so the server cannot re-accept a bad local parse.
+
+In the check-screen row (the checkmark button around the `ok[row.field]` expression), change the default so a needs-review read has no checkmark until the user confirms:
+
+```ts
+const confirmed = ok[row.field] ?? (!needsReview && Boolean(row.value.trim()));
+```
+
+Use `confirmed` for `aria-pressed`, the aria-label, and the checkmark SVG.  
+Add a short banner just above the nutrient list when `needsReview` is true:
+
+```tsx
+{needsReview ? (
+  <div style={{ margin: "8px 0 12px", padding: "8px 12px", borderRadius: 8, background: "#1c1e1c", border: "1px solid #c4a574", color: "#c4a574", fontSize: 13 }}>
+    Needs review — confirm each value before accepting.
+  </div>
+) : null}
+```
+
+### 4. `src/lib/field/lab-harness.test.ts`
+
+Import `localReadPassesGate`.  
+Where the harness currently decides local vs LLM, use the gate:
+
+```ts
+const read = parsePositionedLab(items, "soil");
+const local = !!(read && localReadPassesGate(read));
+// ...
+if (!local) { report.push(`${pdf}: LLM (local failed the sanity gate)`); continue; }
+```
+
+### 5. Verify
+
+```bash
+node --test src/lib/field/lab-read.test.ts
+node --test src/lib/field/lab-harness.test.ts
+node --test src/lib/field/lab-read.server.test.ts
+node --test src/lib/field/soil-real-pdf.test.ts
+node --test src/lib/field/tissue-pages.test.ts
+node --test src/lib/field/tissue-read.test.ts
+```
+
+- Ward, Agvise depth, and Agro-One tissue must still pass.  
+- The harness must print `LLM` for the labs that fail the local gate (brookside, dellavalle, pennstate, spectrum, logan, waypoint-m3, waypoint-sc5, fgl, ibra, wallace, aandl-western, and any other that does not pass the gate).  
+- The server test must still prove that a null/failed local read reaches the text model.  
+- No other files or lab-specific rules are added.
